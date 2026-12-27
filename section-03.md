@@ -7,6 +7,11 @@
 4. [Feature Engineering & the Curse of Dimensionality](#4-feature-engineering--the-curse-of-dimensionality) — what features are, why fewer is better, PCA & K-Means
 5. [TF-IDF and N-grams](#5-tf-idf-and-n-grams) — term relevance, the TF-IDF matrix, unigrams/bigrams, Spark on EMR
 6. [Lab — TF-IDF on EMR Studio with PySpark](#6-lab--tf-idf-on-emr-studio-with-pyspark) — EMR Studio hierarchy, the Spark ML pipeline, cleanup
+7. [Imputing Missing Data](#7-imputing-missing-data) — mean replacement, dropping, KNN, deep learning, **MICE**
+8. [Handling Unbalanced Data](#8-handling-unbalanced-data) — oversampling, undersampling, **SMOTE**, threshold tuning
+9. [Handling Outliers](#9-handling-outliers) — variance, standard deviation, IQR, **Random Cut Forest**
+10. [Binning, Transforming, Encoding, Scaling, Shuffling](#10-binning-transforming-encoding-scaling-shuffling) — the rest of the feature-engineering toolkit
+11. [Tokenization & Text Preprocessing for AI](#11-tokenization--text-preprocessing-for-ai) — tokens vs words, embeddings, token cost, Data Wrangler
 
 > These notes cover only the lectures I didn't already know, so the part numbers are mine, not the course's lecture numbers.
 > Related reference files: [01-data-preparation.md](01-data-preparation.md), [02-feature-engineering.md](02-feature-engineering.md)
@@ -1054,6 +1059,1115 @@ You cannot just search for the word `"Gettysburg"`, because the model works in n
 ---
 ---
 
+# 7. Imputing Missing Data
+
+> **Imputation = filling in missing values.**
+
+In the real world **almost every dataset has gaps**. How you fill them directly changes model quality — this is a core feature-engineering decision (Part 4).
+
+## 7.1 ⭐ The ranking — read this first
+
+This lecture is really **one ranked list**. If you remember nothing else, remember the order:
+
+```
+   WORST  ┌────────────────────────────────────────────┐
+          │  Drop the rows                             │  quick & dirty
+          │  Mean / median replacement                 │  fast, naive
+          │  Copy a similar field                      │  simple, sometimes sensible
+          │  KNN           (numerical data)            │  uses relationships ✅
+          │  Regression                                │  uses relationships ✅
+          │  Deep learning (categorical data)          │  best results, most effort
+          │  MICE                                      │  ⭐ state of the art
+          │  GET MORE REAL DATA                        │  🏆 genuinely the best
+   BEST   └────────────────────────────────────────────┘
+```
+
+> 🚨 **The exam heuristic the instructor spells out:** if a question asks for the **best** way to impute missing data, the answer is **almost never "mean replacement"** and **almost never "drop the rows"**. Those two are the tempting-but-wrong options.
+
+---
+
+## 7.2 Mean replacement
+
+> **Replace each missing value with the mean of that *column*.**
+
+```
+   age column:  25, 32, ??, 41, 28        mean of the others = 31.5
+                        ↓
+                25, 32, 31.5, 41, 28
+```
+
+### 🔑 Column, not row
+Take the mean of **all other observations of that same feature**. Averaging the *other features in that row* would be meaningless — you can't average someone's age with their income.
+
+### ✅ Advantages
+| Advantage | Why |
+|---|---|
+| **Fast and easy** | Essentially one line of code |
+| **Doesn't change the overall mean** | You're inserting the mean, so the column mean stays the same |
+| **Doesn't change the sample size** | No rows are lost |
+
+### ⚠️ Use **median** when there are outliers
+
+> **Outliers skew the mean. The median is far less sensitive to them.**
+
+**Example:** a dataset of people with an `income` column. Some people don't report income because they consider it sensitive. If a few **billionaires** are in the data, the **mean income is dragged wildly high** — so every missing value gets filled with an absurd number.
+
+| | Sensitive to outliers? | Use when |
+|---|---|---|
+| **Mean** | ✅ Yes, very | Data is roughly symmetric |
+| **Median** | ❌ Much less | 🔑 **Data has outliers / is skewed** |
+
+### ❌ Why it's still a weak method
+
+**Problem 1 — it ignores correlations between features.**
+
+> It works **only at the column level**, so any relationship between features is completely missed.
+
+**The example to remember:** there is obviously a relationship between **age** and **income**. Mean replacement doesn't know that. So it will happily tell you that a **10-year-old earns $50,000 a year**, because that's the column average.
+
+**Problem 2 — it doesn't work on categorical features.**
+
+You can't take the mean of `city` or `job_title`.
+
+> 📌 **The closest equivalent for categories: use the most frequent value (the mode).** Same spirit as mean replacement, but not the same thing — and just as naive.
+
+---
+
+## 7.3 Dropping the rows
+
+> **The quickest and easiest option — and almost never the best one.**
+
+### When it's acceptable
+- You have **plenty of data**
+- **Few rows** are affected (the single corrupt record in the Part 6 lab is a perfect example)
+- You're **experimenting quickly**, not building production
+
+### 🚨 The real danger — bias
+
+> **Does the missingness itself correlate with something?**
+
+**The example to remember:** people with **very high or very low incomes** are **more likely to refuse to report it**. So dropping all rows with missing income **systematically removes the rich and the poor** from your dataset. The model is then trained only on middle incomes — and will be badly wrong at the extremes.
+
+```
+   Original data:   poor ░░░  middle ████████  rich ░░░
+   After dropping:         middle ████████
+                    ↑ entire groups silently deleted ↑
+```
+
+> 🔑 **The test to apply: is the missing data random, or is there a pattern to who is missing?** If there's a pattern, dropping **biases your dataset**.
+
+> 💡 **Practical verdict:** fine for quick experimentation, **don't leave it in production**.
+
+---
+
+## 7.4 Substitute a similar field
+
+A simple middle-ground option.
+
+**Example:** a dataset of **movie reviews** with two columns — a **short review summary** and a **full text review**. If the full text is blank, **copy the summary into it**.
+
+> **Almost anything is better than dropping data**, and this costs nearly nothing.
+
+---
+
+## 7.5 ⭐ Use machine learning to impute (the production answer)
+
+> **A slightly meta idea: build a model whose job is to predict the missing values for your other model.**
+
+### KNN — K Nearest Neighbours
+
+> **Find the K most *similar* rows, and average their value for the missing feature.**
+
+```
+   Row with missing income
+            │
+            │ measure distance to every other row
+            │ (e.g. Euclidean distance on normalised features)
+            ▼
+   Pick the K=10 most similar rows
+            ▼
+   Average THEIR income  →  use that as the imputed value
+```
+
+| | |
+|---|---|
+| ✅ **Big advantage** | 🔑 It **uses relationships between the other features** — exactly what mean replacement cannot do. A 10-year-old's nearest neighbours are other children, so you won't get the $50,000 nonsense |
+| ⚠️ **Limitation** | Assumes **numerical** data — averaging a category doesn't work |
+| 📌 **Nuance** | Categorical KNN *is* possible using **Hamming distance**, but KNN is **generally a better fit for numerical data** |
+
+### Deep learning — for categorical data
+
+> 🔑 **Neural networks are excellent at categorisation**, so a deep learning model is the strong choice for imputing **categorical** features.
+
+| | |
+|---|---|
+| ✅ | **Hard to beat the results** |
+| ❌ | **Complicated** — lots of code, lots of tuning, heavy computation |
+
+### Regression
+
+Run a **multiple regression** on the other features to predict the missing one. Can capture **linear or non-linear** relationships. Perfectly reasonable.
+
+### MICE — ⭐ remember this acronym
+
+> **MICE = Multiple Imputation by Chained Equations.**
+
+> **The state of the art for imputing missing data**, and an advanced form of the regression idea.
+
+> 📌 **The instructor's tip, in his words:** he didn't personally see it on the exam, but *"if I were writing the exam, I might put that on there."* **If "MICE" appears as an option for "what's a good way to impute missing data", it's very likely the correct answer.**
+
+---
+
+## 7.6 🏆 The actual best answer: get more data
+
+> **It's hard to beat just collecting more, better-quality real data.**
+
+Imputation is fundamentally **covering up a gap**. If you can go back to the source and collect complete data, do that instead.
+
+> **Better quality data in → better results out.** Imputation is what you do when you genuinely *can't* get more.
+
+## 7.7 Quick decision guide
+
+```
+  Situation                                   →  Approach
+  ───────────────────────────────────────────────────────────────────
+  Can you collect more real data?             →  🏆 do that
+  Question asks for the BEST imputation       →  ⭐ MICE
+  Missing NUMERICAL feature                   →  KNN or regression
+  Missing CATEGORICAL feature                 →  deep learning
+  Column has heavy OUTLIERS                   →  median, not mean
+  Categorical + need something quick          →  most frequent value (mode)
+  Another column holds similar info           →  copy that field across
+  One corrupt row, plenty of data             →  dropping is fine
+  Missingness correlates with something       →  🚨 do NOT drop — you'll bias the data
+```
+
+---
+---
+
+# 8. Handling Unbalanced Data
+
+> **Unbalanced data = a big gap between the number of positive and negative cases in your training data.**
+
+## 8.1 🚨 First — fix the terminology
+
+This trips people up, and the instructor says it caught him too:
+
+> **"Positive" does NOT mean good. "Negative" does NOT mean bad.**
+
+> 🔑 **Positive simply means: *the thing you are testing for*.**
+
+| Model's job | Positive case | Negative case |
+|---|---|---|
+| Detect **fraud** | **Fraud** ✅ positive — even though fraud is terrible | Legitimate transaction |
+| Detect **disease** | **Having the disease** | Being healthy |
+| Detect **pod crash** | **The crash** | Normal running |
+
+> 💡 Think of it like a test result: a "positive COVID test" isn't good news. It just means *the thing was detected*.
+
+## 8.2 The problem, with the classic example
+
+**Fraud detection.** Real fraud is rare — say **0.01%** of transactions.
+
+```
+   Training data:
+   ████████████████████████████████████████████  99.99%  NOT fraud
+   ▏                                              0.01%  fraud
+```
+
+**What the model learns:**
+
+> *"If I just predict NOT FRAUD every single time, I'm right 99.99% of the time. Great accuracy!"*
+
+```
+   Model accuracy:  99.99%   ← looks fantastic
+   Fraud detected:  0        ← completely useless
+```
+
+> 🚨 **This is the whole point: high accuracy can hide a model that has learned nothing.** It isn't predicting — it's guessing "no" every time.
+
+> 📌 **The instructor notes this is mainly a problem with neural networks.**
+
+---
+
+## 8.3 Oversampling — clone the minority
+
+> **Take samples from the minority class and duplicate them, at random.**
+
+```
+   Before:  fraud ▏            not-fraud ████████████████
+   After:   fraud ████████     not-fraud ████████████████
+            ↑ same few rows, copied over and over
+```
+
+> 💡 **The surprising part:** you'd think making identical copies couldn't possibly help — but **with neural networks it does.**
+
+**Verdict:** simple, cheap, no information lost. Just blunt.
+
+---
+
+## 8.4 Undersampling — delete the majority
+
+> **Instead of adding minority samples, remove some majority ones.**
+
+```
+   Before:  fraud ▏   not-fraud ████████████████
+   After:   fraud ▏   not-fraud ████
+                      ↑ real data thrown away
+```
+
+> 🚨 **Throwing data away is usually the wrong answer — you are discarding information.**
+
+### The one case where it's defensible
+
+> **A scaling problem** — you simply have more data than your hardware can process.
+
+But even then:
+
+> 🔑 **The better fix is to get more compute and scale out on a cluster** — not to delete data. *(Which is exactly what EMR/Spark from Parts 1–3 are for.)*
+
+> 📌 **Exam read: if "undersampling" is an option, it's usually the weak answer.**
+
+---
+
+## 8.5 ⭐ SMOTE — the good answer
+
+> **SMOTE = Synthetic Minority Over-sampling TEchnique.**
+
+> **It artificially *generates new* minority samples using K-Nearest Neighbours — rather than just copying existing ones.**
+
+### How it works
+
+```
+   For each sample in the MINORITY class:
+        │
+        ① run KNN → find its nearest neighbours
+        │
+        ② take the MEAN of those neighbours
+        │
+        ▼
+   ③ create a NEW synthetic sample from that average
+```
+
+> 🔑 **Why it beats plain oversampling:** the new rows are **fabricated but grounded in real data**. Oversampling gives you the same row 50 times; SMOTE gives you 50 *plausible new* rows.
+
+> 📌 **It does both:** generates new minority samples **and** undersamples the majority class.
+
+| Method | What it does | Quality |
+|---|---|---|
+| Oversampling | **Copies** existing minority rows | Basic |
+| Undersampling | **Deletes** majority rows | ⚠️ Usually bad |
+| **SMOTE** | **Creates new** minority rows via KNN averages | ⭐ **Best of the three** |
+
+> 🧠 **Note the repeat:** KNN appeared in Part 7 for imputation, and appears again here for SMOTE. Same tool, two different jobs — "find similar rows and average them."
+
+---
+
+## 8.6 Adjusting the threshold
+
+A completely different angle — **don't change the data, change the decision point.**
+
+> **Classification models don't output "fraud / not fraud". They output a *probability*.** *You* choose the cut-off.
+
+```
+   model says: "87% chance this is fraud"
+
+   threshold = 0.90  →  not flagged
+   threshold = 0.50  →  FLAGGED
+```
+
+### Which way to move it
+
+```
+   RAISE the threshold  ↑        LOWER the threshold  ↓
+   ────────────────────────      ────────────────────────
+   fewer things flagged          more things flagged
+   ✅ fewer FALSE POSITIVES      ✅ fewer FALSE NEGATIVES
+   ❌ more FALSE NEGATIVES       ❌ more FALSE POSITIVES
+   (you miss real fraud)         (you annoy real customers)
+```
+
+> 🔑 **It is always a trade-off. You cannot reduce both at once by moving a threshold.**
+
+### ⭐ The real question: which error costs more?
+
+**Fraud example, both directions:**
+
+| Choice | Consequence |
+|---|---|
+| **Raise** the threshold | Fewer customers get their card wrongly blocked — but **real fraud slips through** |
+| **Lower** the threshold | Catch more fraud — but **more customers are wrongly interrupted** |
+
+> **For fraud, you're often better off being wrong in the "flag it anyway" direction** — missing real fraud usually costs more than a false alarm.
+
+> 🚨 **The exam framing: weigh the cost of a false positive against the cost of a false negative, and set the threshold accordingly.** This is a judgement about the business, not about the model.
+
+---
+
+## 8.7 ⚠️ Where the lecture oversimplifies
+
+Two clarifications. **Answer the exam the way the course teaches it** — these are for your real understanding.
+
+**1. SMOTE does not undersample the majority class.**
+
+The lecture says SMOTE *"both generates new samples and under-samples the majority class."* Plain **SMOTE only oversamples the minority class**. Combining the two is a *separate* technique:
+
+| Method | What it does |
+|---|---|
+| `SMOTE` | Oversamples the minority only |
+| `SMOTEENN` | SMOTE **+** Edited Nearest Neighbours cleanup |
+| `SMOTETomek` | SMOTE **+** Tomek-links cleanup |
+
+**2. SMOTE interpolates — it doesn't take the plain mean of the neighbours.**
+
+The lecture describes "taking the mean of those neighbours". The actual algorithm:
+
+```
+  ① pick a minority sample  A
+  ② find its K nearest minority neighbours
+  ③ pick ONE of them at random          → B
+  ④ pick a random point ON THE LINE between A and B
+
+        A ●────────✦────────● B
+                   ↑
+            the new synthetic sample
+```
+
+> **Why the distinction matters:** averaging all K neighbours would pull every synthetic point toward the centre of the cluster. Random interpolation spreads new points **across the minority region**, which is what actually gives SMOTE its variety.
+
+> 📌 Both of these are close enough that the lecture's version still answers exam questions correctly. Just don't carry the wrong mental model into real work.
+
+---
+
+## 8.8 Quick decision guide
+
+```
+  Situation                                      →  Answer
+  ─────────────────────────────────────────────────────────────────
+  "Best way to handle unbalanced data"           →  ⭐ SMOTE
+  Rare positive class, high accuracy but useless →  unbalanced data problem
+  Need more minority samples, cheaply            →  oversampling (copies)
+  Too much data for the hardware                 →  undersampling… but better: more compute
+  Too many false positives                       →  RAISE the threshold
+  Missing too many real cases                    →  LOWER the threshold
+```
+
+---
+
+## 8.9 Relevance for an AI-oriented DevOps engineer
+
+| | |
+|---|---|
+| 🛠️ **Job** | **Threshold tuning** is the one piece you'll genuinely touch. It's the same skill as tuning an alerting rule: too sensitive and you drown the team in noise, too strict and you miss the real incident. Same trade-off, different domain |
+| 🛠️ **Job** | **The threshold belongs in config, not in the model.** It's a servable parameter you can change without retraining — so it should be deployable on its own, and versioned alongside the model |
+| 🛠️ **Job** | 🚨 **Resampling-before-splitting is a pipeline bug you can catch in review.** If SMOTE runs before `train_test_split`, the evaluation numbers are fiction |
+| 🧠 **Context** | Knowing *why* a model with 99.99% accuracy can be worthless — so you don't accept "accuracy" as a deployment gate, and so you understand what a data scientist means by "the classes are imbalanced" |
+| 📝 **Exam** | **SMOTE's full name and mechanism**, and the oversampling/undersampling ranking. Memorise the cue, don't go deeper |
+
+---
+---
+
+# 9. Handling Outliers
+
+Three questions this lecture answers: **how do you identify outliers, should you remove them, and what does AWS use?**
+
+First we need two pieces of maths — and they're genuinely easy.
+
+## 9.1 Variance (σ²)
+
+> **Variance = the average of the squared differences from the mean.**
+
+### Worked example — people standing in a queue each hour
+
+**Data: `1, 4, 5, 4, 8`**
+
+**Step 1 — find the mean**
+```
+   (1 + 4 + 5 + 4 + 8) ÷ 5  =  22 ÷ 5  =  4.4
+```
+
+**Step 2 — find each difference from the mean**
+
+| Value | minus mean | Difference |
+|---|---|---|
+| 1 | 1 − 4.4 | **−3.4** |
+| 4 | 4 − 4.4 | −0.4 |
+| 5 | 5 − 4.4 | 0.6 |
+| 4 | 4 − 4.4 | −0.4 |
+| 8 | 8 − 4.4 | **3.6** |
+
+**Step 3 — square each difference**
+
+| Difference | Squared |
+|---|---|
+| −3.4 | **11.56** ← far from mean, big number |
+| −0.4 | 0.16 |
+| 0.6 | 0.36 |
+| −0.4 | 0.16 |
+| 3.6 | **12.96** ← far from mean, big number |
+
+### 🔑 Why square them? Two reasons
+1. **Negatives would cancel out positives** and the total would collapse to zero. Squaring makes every difference positive.
+2. **It amplifies outliers.** Being far from the mean gets punished much harder than being close — look at `11.56` vs `0.16` above.
+
+**Step 4 — average the squared differences**
+```
+   (11.56 + 0.16 + 0.36 + 0.16 + 12.96) ÷ 5  =  25.2 ÷ 5  =  5.04
+
+   VARIANCE = 5.04
+```
+
+## 9.2 Standard deviation (σ)
+
+> **Standard deviation = the square root of the variance.**
+
+```
+   σ  =  √5.04  =  2.24
+```
+
+> 🔑 **This is why variance is written σ² — sigma *squared*.** Sigma (σ) is the standard deviation, so squaring it gives the variance. The notation is telling you the relationship.
+
+**In practice we talk about standard deviation far more than variance**, because it's back in the original units (people, dollars) instead of squared units.
+
+## 9.3 ⭐ Using σ to identify outliers
+
+> **A value within **one standard deviation** of the mean is a "typical" value. Values beyond that are candidates for being outliers.**
+
+**Our data again — mean 4.4, σ 2.24:**
+
+```
+         mean − σ              mean              mean + σ
+            2.16               4.4                 6.64
+   ──────────┼──────────────────┼──────────────────┼──────────
+    1                4    4           5                     8
+    ↑                └── inside the range ──┘               ↑
+  OUTLIER                                               OUTLIER
+```
+
+- `1` is below 2.16 → **outlier**
+- `8` is above 6.64 → **outlier**
+
+> 💡 **The real value here: you no longer have to eyeball it.** "That number looks weird" becomes "that number is 2.1 standard deviations from the mean." It's a **mathematical basis**, not a guess.
+
+### ⚠️ But the cut-off is still a judgement call
+
+> **How many standard deviations counts as an outlier — 1? 2? 3? — is your decision.**
+
+There is **no hard-and-fast rule**. You look at the data, the histogram, the distribution, and decide. Describing a point as *"three standard deviations from the mean"* is the standard way to say **how much** of an outlier it is.
+
+## 9.4 Box-and-whisker plots — the other method
+
+> Box plots have outlier detection **built in**, and they define an outlier as lying beyond **1.5 × the interquartile range (IQR)**.
+
+```
+         ┌───┬────────┐
+    ○    │   │        │        ○  ○
+         └───┴────────┘
+    ↑      the box = middle 50%        ↑
+  outlier   (the interquartile range)  outliers
+
+   whiskers extend to 1.5 × IQR; anything past them is an outlier
+```
+
+> 📌 **Two numbers to keep straight: standard deviation uses *your chosen* multiple of σ; box plots use the fixed convention of *1.5 × IQR*.**
+
+## 9.5 ⭐⭐ AWS Random Cut Forest
+
+> **Random Cut Forest (RCF) = AWS's own anomaly/outlier detection algorithm.**
+
+**Where it appears:**
+
+| Service | Use |
+|---|---|
+| **Amazon QuickSight** | Anomaly detection in dashboards |
+| **Kinesis Data Analytics** | 🔑 Anomaly detection on **streaming** data |
+| **Amazon SageMaker** | Built-in algorithm |
+| …and more | It keeps spreading across AWS |
+
+> 🚨 **The instructor's direct tip: "Amazon seems really, really proud of their Random Cut Forest algorithm."** If a question mentions **outlier or anomaly detection** and **Random Cut Forest** is an option, **there's a very good chance it's the answer.**
+
+---
+
+## 9.6 ⭐ Should you actually remove outliers?
+
+**This is the part that requires thought, not maths.**
+
+> **Remove outliers when they are not consistent with what you're trying to model. Do NOT remove them just because they're inconvenient.**
+
+### ✅ Cases where removing is legitimate
+
+| Example | Why |
+|---|---|
+| **Collaborative filtering / movie recommendations** | A handful of **power users** who rated *every* movie ever made would have **inordinate influence** over everyone else's recommendations. You don't want a few people steering the whole model |
+| **Users with too few ratings** | The opposite end — too little signal to be useful |
+| **Web log data** | 🔑 An outlier may mean **something is wrong with your data**: **bots, malicious traffic, automated agents**. These aren't humans, and you're trying to model humans |
+
+### ❌ The case where removing is *wrong*
+
+> **If someone asks for the mean income in the United States, you cannot throw out the billionaires because you dislike them.**
+
+Those billions genuinely **do** push the mean up. That's a real fact about the data.
+
+```
+   Removing them = fudging your numbers.
+   If they wanted a figure unaffected by billionaires,
+   they would have asked for the MEDIAN.
+```
+
+> 🔑 **The principle: "don't fudge your numbers by throwing out outliers — but do throw out outliers that aren't consistent with what you're modelling."**
+
+## 9.7 The income-inequality demo
+
+Set-up: a **normal distribution of incomes centred on $27,000**, plus **one billionaire** appended.
+
+```
+   BEFORE removing the outlier
+   │█
+   │█                                              ·  ← the billionaire
+   └───────────────────────────────────────────────────
+     ↑ every normal person squashed into one thin bar
+
+   AFTER rejecting outliers beyond 2σ
+   │      ▁▃▅█████▅▃▁
+   └───────────────────────────────────────────────────
+          ↑ a readable distribution, mean back near $27,000
+```
+
+**The reject-outliers function used:** compute the **median**, compute the **standard deviation**, and discard anything beyond **two standard deviations**.
+
+> 📌 **Note it used the median, not the mean, as the centre point** — deliberately, because (as in Part 7) **the median is far less affected by the very outliers you're trying to find**. Using the mean would let the billionaire distort the very thing meant to detect the billionaire.
+
+> **The closing question he leaves you with:** *is it actually appropriate to throw away that billionaire?* It depends entirely on the **business outcome you're trying to achieve**.
+
+## 9.8 In Python
+
+**The maths from 9.1–9.2, verified:**
+
+```python
+import numpy as np
+
+data = np.array([1, 4, 5, 4, 8])
+
+print(data.mean())    # 4.4
+print(data.var())     # 5.04   ← variance (σ²)
+print(data.std())     # 2.2449 ← standard deviation (σ)
+
+# the outlier test from 9.3
+mean, sd = data.mean(), data.std()
+print([x for x in data if abs(x - mean) > sd])   # [1, 8]  ✅
+```
+
+> 📌 **One gotcha:** `np.var()` divides by **n** (population variance — what the lecture computes), while `pandas.Series.var()` divides by **n−1** (sample variance) by default. Same data, slightly different numbers. Use `ddof=0` in pandas to match NumPy.
+
+**The reject-outliers function he demos:**
+
+```python
+def reject_outliers(data, m=2):
+    centre = np.median(data)        # median, not mean — deliberate
+    sd     = np.std(data)
+    return data[abs(data - centre) < m * sd]
+
+incomes = np.random.normal(27000, 15000, 10000)
+incomes = np.append(incomes, [1_000_000_000])    # one billionaire
+
+print(incomes.mean())                      # ~127,000  ← wrecked
+print(reject_outliers(incomes).mean())     # ~27,000   ← sane again
+```
+
+**The box-plot / IQR method from 9.4:**
+
+```python
+q1, q3 = np.percentile(data, [25, 75])
+iqr = q3 - q1
+lower, upper = q1 - 1.5 * iqr, q3 + 1.5 * iqr    # the 1.5 × IQR rule
+outliers = data[(data < lower) | (data > upper)]
+```
+
+---
+
+## 9.9 ⚠️ Where the lecture oversimplifies
+
+Three clarifications. **Answer the exam as taught** — these are for real-world use.
+
+**1. "Within one standard deviation is typical" is a weak outlier rule.**
+
+In a normal distribution:
+
+| Range | Data inside | Data *outside* |
+|---|---|---|
+| **1σ** | ~68% | **~32%** |
+| **2σ** | ~95% | ~5% |
+| **3σ** | ~99.7% | ~0.3% |
+
+> 🚨 **Flagging everything beyond 1σ would mark roughly a third of perfectly normal data as outliers.** In practice people use **2σ or 3σ**. The lecture does say the multiple is a judgement call — just don't take 1σ as a sensible default. (His own demo code uses `m=2`.)
+
+**2. Using standard deviation to find outliers is partly self-defeating.**
+
+Look at the demo again: it centres on the **median** (robust) but measures spread with the **standard deviation** — and σ is itself massively inflated by the billionaire you're trying to detect. The outlier widens the net that's meant to catch it.
+
+> **The properly robust version** uses **MAD (Median Absolute Deviation)**, where both the centre *and* the spread resist outliers:
+
+```python
+from scipy.stats import median_abs_deviation
+
+def reject_outliers_mad(data, m=3):
+    centre = np.median(data)
+    mad = median_abs_deviation(data, scale="normal")   # robust spread
+    return data[abs(data - centre) < m * mad]
+```
+
+> 📌 Not exam material. But if you ever build outlier filtering for real, **MAD over σ**.
+
+**3. "Kinesis Analytics" has been renamed.**
+
+The service the lecture calls **Kinesis Data Analytics** is now **Amazon Managed Service for Apache Flink**. AWS has also been winding down the older SQL-based variant, which is where the `RANDOM_CUT_FOREST` SQL function lived.
+
+> **For the exam:** the association **Random Cut Forest ↔ streaming anomaly detection ↔ Kinesis** is still what's being tested, and exam questions lag behind renames. Know both names.
+
+---
+
+## 9.10 Quick decision guide
+
+```
+  Situation                                        →  Answer
+  ──────────────────────────────────────────────────────────────────
+  AWS service for anomaly/outlier detection        →  ⭐⭐ Random Cut Forest
+  Anomaly detection on a STREAM                    →  Kinesis Analytics + RCF
+  Identify outliers mathematically                 →  standard deviations from the mean
+  Box plot definition of an outlier                →  beyond 1.5 × IQR
+  Bots / malicious traffic in web logs             →  remove — not what you're modelling
+  Power users dominating recommendations           →  remove — undue influence
+  Billionaires skewing a requested MEAN            →  🚨 keep them — that's real data
+  Want a figure outliers can't skew                →  use the MEDIAN instead
+```
+
+## 9.11 Relevance for an AI-oriented DevOps engineer
+
+| | |
+|---|---|
+| 🛠️ **Job** | **This is the most directly useful part of Section 3 for you.** Outlier/anomaly detection *is* observability. Standard-deviation-based thresholds are how dynamic alerting works, and **Kinesis Analytics + Random Cut Forest** is a real pattern for anomaly detection on streaming telemetry. You may well build this, not just study it |
+| 🛠️ **Job** | **Mean vs median** matters in your own dashboards — one slow request can wreck a mean latency figure, which is exactly why **p50/p95/p99 percentiles** exist rather than averages |
+| 🧠 **Context** | The judgement question — *is this outlier bad data or real data?* A traffic spike could be a bot (discard) or a genuine launch (keep). Same decision you make reading a metrics graph |
+| 📝 **Exam** | **Random Cut Forest + which services host it**, and **1.5 × IQR** for box plots. The variance/σ arithmetic is unlikely to be computed by hand, but know **σ² = variance, σ = standard deviation** |
+
+---
+---
+
+# 10. Binning, Transforming, Encoding, Scaling, Shuffling
+
+The remaining five feature-engineering techniques. **One-hot encoding and scaling are the two most exam-likely.**
+
+---
+
+## 10.1 Binning
+
+> **Binning = turning numerical data into categorical data by grouping values into ranges.**
+
+```
+   age 22.37  ─┐
+   age 25     ─┼──→  bin: "20s"
+   age 29     ─┘
+
+   age 31     ─┐
+   age 38     ─┴──→  bin: "30s"
+```
+
+Instead of training on "this person is 22 years and 3 months old", you train on "this person is **a 20-something**."
+
+### Why do it?
+
+**Reason 1 — ⭐ uncertainty in your measurements (the legitimate one)**
+
+> If your measurement isn't precise, there's **no real information** in `22.37` vs `22.38`.
+
+People misremember their birthday, or give different answers on different days. **Binning covers up imprecision in the measurement.**
+
+**Reason 2 — you want to use a model that works on categorical data**
+
+> ⚠️ **The instructor calls this questionable.** Binning **throws information away**. If this is your reason, think hard about why.
+
+> 🔑 **The rule: the only genuinely legitimate reason to bin is to remove uncertainty or error in the underlying measurements.**
+
+### ⭐ Quantile binning
+
+> **Quantile binning categorises data by its place in the *distribution*, so that every bin ends up with an equal number of samples.**
+
+```
+   ORDINARY binning (by range)        QUANTILE binning (by count)
+   20s:  ████████████                 bin 1:  ████
+   30s:  ████                         bin 2:  ████
+   40s:  █                            bin 3:  ████
+   ↑ wildly uneven bin sizes          ↑ EQUAL number of samples in each
+```
+
+> 📌 **The one fact to memorise: quantile binning gives you *equal-sized* bins.** That's the whole distinction.
+
+---
+
+## 10.2 Transforming
+
+> **Apply a mathematical function to a feature to make it better suited to your algorithm.**
+
+### Why — models struggle with non-linear data
+
+If a feature has an **exponential trend**, applying a **logarithm** can straighten it into something linear that the model can actually learn.
+
+```
+   Raw feature x  (exponential curve)      After ln(x)  (straight line)
+       │        ╱                              │      ╱
+       │      ╱                                │    ╱
+       │   ╱                                   │  ╱
+       │╱                                      │╱
+       └──────────────                         └──────────────
+   hard for a model to fit              much easier to fit
+```
+
+> 🧠 **Same idea you've seen twice already:** the log transform in Part 4, and taking the log of IDF in Part 5. When data is exponentially distributed, **take the log**.
+
+### ⭐ The YouTube example
+
+YouTube published a paper on how their recommendations work. In their feature engineering:
+
+> **For any numeric feature `x` — e.g. "how long since you watched this video" — they also feed in `x²` and `√x`.**
+
+| Fed into the model | Lets it learn |
+|---|---|
+| `x` | linear relationships |
+| `x²` | **super-linear** trends (growing faster than linear) |
+| `√x` | **sub-linear** trends (growing slower than linear) |
+
+> 🔑 **The key insight: they're not *replacing* the feature — they're *creating new features* alongside it.** The original `x` is still there. And it measurably improved their results.
+
+> ⚠️ **But remember the curse of dimensionality (Part 4).** Adding `x²` and `√x` triples your feature count. Feature engineering is **the balance between just enough information and too much.**
+
+---
+
+## 10.3 ⭐⭐ One-hot encoding
+
+> **Create one "bucket" per category. Put a `1` in the bucket for the category that applies, and `0` everywhere else.**
+
+> 🚨 **The instructor says directly: "that is probably something you'll see on the exam."**
+
+### The handwriting example
+
+Recognising handwritten digits **0–9**. The image shows an **8**:
+
+```
+   category:   0    1    2    3    4    5    6    7    8    9
+               ─    ─    ─    ─    ─    ─    ─    ─    ─    ─
+   encoded:    0    0    0    0    0    0    0    0    1    0
+                                                      ↑
+                                        the ONE marks "this is an 8"
+```
+
+**Other examples:**
+
+```
+   the digit 0  →  1 0 0 0 0 0 0 0 0 0   ← first slot
+   the digit 1  →  0 1 0 0 0 0 0 0 0 0   ← second slot
+   the digit 8  →  0 0 0 0 0 0 0 0 1 0   ← ninth slot
+```
+
+> 📌 **Counting starts at 0**, so the digit `8` lands in the **ninth slot**. Exactly one `1`, everything else `0` — hence "one hot".
+
+### 🔑 Why deep learning needs this
+
+> **Neurons are either activated or not — on or off.**
+
+You **cannot** feed the number `8` into an input neuron and expect it to mean "the category eight". The model would treat 8 as *bigger than* 1, implying an ordering that doesn't exist between categories.
+
+> **So one label becomes ten input neurons, and exactly one of them fires.**
+
+---
+
+## 10.4 ⭐ Scaling and normalising
+
+> **Most models need their features scaled to comparable ranges.** Many also prefer data **normally distributed around zero** — especially **deep learning / neural networks**.
+
+### 🚨 Why it matters — the magnitude problem
+
+**Predicting something from `income` and `age`:**
+
+```
+   income:  50,000      ← huge numbers
+   age:     30          ← small numbers
+```
+
+Without scaling, **income dominates the model purely because its numbers are bigger** — not because it's more important. The model becomes badly skewed.
+
+**After scaling both to a comparable range (say 0–1), each feature gets to matter on its merits.**
+
+### Who cares and who doesn't
+
+| Model type | Sensitive to scale? |
+|---|---|
+| Neural networks / deep learning | ✅ **Very** |
+| Most algorithms | ✅ Yes |
+| 📌 **Decision trees** | ❌ **Not really** — a known exception |
+
+### Tooling
+
+**scikit-learn's preprocessing module** — **`MinMaxScaler`** does it for you in one line.
+
+### 🚨 The trap: remember to scale back
+
+> **If your model predicts a *number* (not a category), you must apply the scaling in REVERSE to the output.**
+
+```
+   income 50,000  ──scale──→  0.62  ──→  MODEL  ──→  0.71
+                                                      │
+                                              ⚠️ this is NOT a salary
+                                                      │
+                                           ──inverse scale──→  57,000 ✅
+```
+
+> **Forget this and your predictions are meaningless numbers between 0 and 1.**
+
+---
+
+## 10.5 Shuffling
+
+> **Randomise the order of your training data.**
+
+### Why
+
+> **The order in which data was collected can leave a residual signal in it** — and the model will pick up on that accidental pattern.
+
+**Example:** if your dataset was collected store-by-store, and store A was recorded first, then "early rows" secretly means "store A". The model may learn the collection order instead of anything real.
+
+> 💡 **The instructor's point: there are many stories of a model giving terrible results, and *just shuffling the input* fixing it.** Cheap to do, easy to forget.
+
+---
+
+## 10.6 ⚠️ Where the lecture oversimplifies
+
+Three clarifications. **Answer the exam as taught.**
+
+**1. One-hot labels go to the OUTPUT layer, not the input neurons.**
+
+The lecture says the one-hot label "is going to be fed into ten different **input** neurons." For handwriting recognition that's backwards:
+
+```
+   INPUT layer    ← the image pixels (784 neurons for 28×28 MNIST)
+        ↓
+   hidden layers
+        ↓
+   OUTPUT layer   ← 10 neurons, one per digit — THIS is where
+                    the one-hot label is compared against
+```
+
+> **The label is the thing being predicted**, so it belongs at the output. One-hot encoding *is* used on input features too — just for **categorical input columns** like `city` or `payment_type`, not for the label.
+>
+> 📌 The *mechanism* he describes (one slot per category, exactly one `1`) is completely correct. Only the placement is off.
+
+**2. MinMaxScaler does not give you "normally distributed around zero".**
+
+The lecture mentions both ideas together, but they're two different transforms:
+
+| Tool | Output | Use when |
+|---|---|---|
+| **`MinMaxScaler`** | Squeezes into **[0, 1]** | You want a bounded range |
+| **`StandardScaler`** | **Mean 0, standard deviation 1** | 🔑 This is the "centred around zero" one |
+
+> 🚨 **And neither one changes the *shape* of your distribution.** Scaling moves and stretches the data; it cannot turn a skewed distribution into a normal one. For that you need a **transform** (log, Box-Cox, `QuantileTransformer`) — section 10.2, not 10.4. The lecture blurs scaling and normalising into one idea; they're related but distinct.
+
+**3. One-hot encoding runs straight into the curse of dimensionality.**
+
+Ten digits is fine. But one-hot encoding a column with **50,000 distinct product IDs creates 50,000 columns** — exactly the sparse, high-dimensional problem from Part 4.
+
+> **What's used instead for high-cardinality categories: embeddings** — a learned dense vector of maybe 50 dimensions instead of 50,000 sparse ones. (The same YouTube paper he cites uses embeddings heavily.) Not needed for the exam, but it's why one-hot isn't the universal answer in real systems.
+
+---
+
+## 10.7 Quick decision guide
+
+```
+  Situation                                     →  Technique
+  ────────────────────────────────────────────────────────────────────
+  Numbers → categories, by range                →  binning
+  Need EQUAL numbers of samples per bin         →  ⭐ quantile binning
+  Imprecise measurements                        →  binning (the legitimate reason)
+  Exponential / skewed feature                  →  log transform
+  Suspect non-linear trends                     →  add x² and √x as NEW features
+  Category fed into a neural network            →  ⭐⭐ one-hot encoding
+  Features have wildly different magnitudes     →  scale / normalise (MinMaxScaler)
+  Model predicts a number, output looks wrong   →  🚨 you forgot to inverse-scale
+  Model performs oddly for no clear reason      →  shuffle the training data
+  Using decision trees                          →  scaling matters much less
+```
+
+## 10.8 Relevance for an AI-oriented DevOps engineer
+
+| | |
+|---|---|
+| 🛠️ **Job** | **Scaling is a classic production bug source.** The scaler fitted at training time must be **saved and reused at inference** — if training and serving scale differently, predictions silently go wrong. That's *train/serve skew*, and it's an artefact-versioning problem: exactly your territory |
+| 🛠️ **Job** | 🚨 **The inverse-scaling trap is a real incident pattern** — a model "works" but returns values between 0 and 1 because the reverse transform was dropped from the serving path |
+| 🛠️ **Job** | **Shuffling belongs in the pipeline**, and ordering artefacts come from *how data was collected* — i.e. from your ingestion design |
+| 🧠 **Context** | Knowing **why** one-hot encoding exists (neurons are on/off; `8` isn't "greater than" `1` as a category) so preprocessing steps in a pipeline aren't a black box to you |
+| 📝 **Exam** | **One-hot encoding** (he flags it explicitly), **quantile binning = equal-sized bins**, and **decision trees being the scale-insensitive exception** |
+
+---
+---
+
+# 11. Tokenization & Text Preprocessing for AI
+
+> **This lecture shifts from classic ML to AI/LLM engineering.** Same underlying idea as Part 10's encoding — models need numbers, not words — but the mechanics are different.
+
+## 11.1 What tokenization is
+
+> **Tokenization = converting text into numbers a model can process.**
+
+Under the hood, models do maths. They cannot operate on the word `"patient"`. So natural language has to become numbers first.
+
+```
+   "Patient shows signs of afib"
+              │
+              ▼  TOKENIZER
+   ["Patient", " shows", " signs", " of", " a", "fib"]
+              │
+              ▼  each token → an ID
+   [34958, 2342, 11021, 315, 264, random]
+              │
+              ▼  each ID → an EMBEDDING VECTOR
+   [[0.21, -0.88, …], [0.04, 0.33, …], …]
+       ↑ a vector that encodes the token's MEANING
+```
+
+## 11.2 ⭐ Tokens are NOT words
+
+**This is the core point of the lecture.**
+
+> **A token can be a whole word, part of a word (a subword), a phrase, or a model-specific unit.**
+
+What matters is **the meaning carried by that word or subword**.
+
+### The `afib` example
+
+In the lecture's sentence, most words map one-to-one — but **`afib` was split into `a` + `fib`**.
+
+```
+   intended:   afib  = atrial fibrillation (one medical concept)
+   tokenized:  "a"   + "fib"   ← two tokens, each with unrelated meanings
+```
+
+> **Why that's a problem:** `a` and `fib` have their own meanings. Splitting a specialised medical term this way can dilute the concept the model is supposed to learn. Ideally **`afib` would be its own token**.
+
+> 🧠 **This is why domain-specific tokenizers exist.** A general tokenizer trained on web text has never seen enough medical jargon to give it dedicated tokens.
+
+## 11.3 ⭐ Why your choice of tokenizer matters
+
+| Consequence | Detail |
+|---|---|
+| **Model behaviour changes** | Different tokenizers split text differently, which changes what the model sees |
+| 💰 **Token count changes** | 🔑 **You are usually billed per token.** A tokenizer that splits your text more aggressively costs more money for the same content |
+
+> 🔑 **The exam-worthy sentence: the tokenizer you choose affects both model behaviour and cost.**
+
+**Rough rule of thumb for English:** ~**1 token ≈ 0.75 words ≈ 4 characters**. Code, non-English text and rare jargon tokenize far less efficiently.
+
+---
+
+## 11.4 Text normalisation and cleaning
+
+The usual text-processing hygiene, plus one item specific to AI:
+
+| Step | What and why |
+|---|---|
+| **Lowercase** | Normalise case so `Patient` and `patient` aren't treated as unrelated |
+| **Remove/handle unwanted characters** | Stray markup, control characters, encoding junk |
+| ⭐ **Filter out irrelevant text** | **The AI-specific one** — see below |
+
+### 🔑 Why filtering irrelevant text matters so much for AI
+
+> **Don't clutter the context with things that aren't relevant to the task.** Irrelevant content **confuses the model and throws it off.**
+
+This is different from classic ML, where extra text is mostly noise. With an LLM, irrelevant context **actively degrades the answer** — and you're **paying for every token of it**.
+
+## 11.5 Domain-specific work
+
+| Action | Why |
+|---|---|
+| **Add training examples for domain quirks** | Specific technology, specific phrasings, specific scenarios your domain uses |
+| **Represent underrepresented cases properly** | 🧠 **Same principle as Part 8's unbalanced data** — rare cases need enough representation to be learned |
+
+> ⭐ **The goal, stated plainly: make the training data representative and useful WITHOUT changing its intended meaning.**
+
+That's the balance — normalise it, cut it down to what's needed, tokenize it correctly, **but don't alter what it means**.
+
+## 11.6 How you actually do it on AWS
+
+| Option | Notes |
+|---|---|
+| **The model does it for you** | Most AI models tokenize under the hood — you often don't touch it |
+| **SageMaker Data Wrangler** | 🔑 **Has its own tokenization feature**, plus all the custom transforms from Parts 7–10 |
+
+> 📌 **The instructor's note on exam scope: "the exam is only going to care about the concepts, not the actual console steps."** The SageMaker UI changes often, so memorising click paths is wasted effort.
+
+---
+
+## 11.7 ⚠️ Where the lecture oversimplifies
+
+**1. Don't lowercase text for modern LLMs.**
+
+Lowercasing is standard advice for **classic NLP** (TF-IDF, bag-of-words — Part 5). For modern transformer models it's usually **wrong**:
+
+- Case carries real meaning: **`US` vs `us`**, **`Apple` vs `apple`**, acronyms, proper nouns
+- Modern tokenizers are **case-aware** and were **trained on mixed-case text**. Feeding them lowercase input creates a mismatch with their training
+
+```
+   bert-base-UNCASED   → lowercases for you (older style)
+   bert-base-CASED, GPT, Llama, Claude → case-sensitive, leave text alone
+```
+
+> 📌 **For the exam, "normalise to lowercase" is the expected answer.** In real AI work, don't do it unless your model is an uncased one.
+
+**2. The `afib` split isn't really a "tokenization error" you go back and fix.**
+
+The lecture frames it as a mistake to correct. More accurately, it's **inherent to subword tokenization** — that's the design, and it's what lets a fixed vocabulary handle words it has never seen.
+
+**It's also not usually fixable in place.** Your real options:
+
+| Option | Reality |
+|---|---|
+| Add `afib` to the vocabulary | Requires **resizing embeddings and further training** — the new token starts meaningless |
+| Use a **domain-adapted model** | e.g. a clinical/biomedical model whose tokenizer already knows medical terms. **Usually the right answer** |
+| Do nothing | Often fine — the model can learn `af` + `##ib` in context from enough examples |
+
+> 🔑 **The lecture's underlying point stands: tokenization quality matters, and domain jargon is where general tokenizers struggle.** Just don't expect to "fix" individual splits by hand.
+
+---
+
+## 11.8 Quick decision guide
+
+```
+  Situation                                      →  Answer
+  ───────────────────────────────────────────────────────────────────
+  Converting text into something a model reads   →  tokenization
+  A token is…                                    →  a word, SUBWORD, or phrase
+  Tokens become…                                 →  embedding vectors (meaning)
+  Costs went up without more content             →  tokenizer choice / token count
+  Domain jargon splitting badly                  →  domain-specific tokenizer/model
+  Irrelevant text in the prompt                  →  filter it — confuses AI AND costs money
+  Rare scenarios handled badly                   →  add representative training examples
+  AWS tool for tokenization + transforms         →  ⭐ SageMaker Data Wrangler
+```
+
+## 11.9 Relevance for an AI-oriented DevOps engineer
+
+> **This is the most career-relevant lecture in Section 3 for you.** Tokens are the unit of cost, the unit of latency and the unit of capacity in every LLM system you will operate.
+
+| | |
+|---|---|
+| 🛠️ **Job** | 💰 **Tokens are your billing metric.** Cost forecasting, per-team budgets, rate limits and quota alerts are all token-denominated. "Why did our Bedrock bill double?" is a question that lands on your desk, and the answer is often prompt bloat or a tokenizer change |
+| 🛠️ **Job** | **Tokens are your capacity metric.** Context windows are measured in tokens, so request validation, truncation strategy and chunk sizing for RAG are all token budgeting — a sizing problem, like memory limits on a pod |
+| 🛠️ **Job** | **Count tokens before you send, not after.** A request that exceeds the context window fails at the provider; validating locally with the right tokenizer turns a paid failure into a cheap one |
+| 🛠️ **Job** | **The tokenizer is a versioned artefact**, like the scaler in Part 10. Change the model and the tokenizer changes with it — token counts, costs and truncation behaviour all shift. That belongs in your release notes |
+| 🧠 **Context** | Knowing tokens ≠ words explains why non-English text and code cost disproportionately more, and why "limit it to 500 words" is not the same instruction as "limit it to 500 tokens" |
+| 📝 **Exam** | **Tokens can be words, subwords or phrases**; **tokens become embeddings**; **tokenizer choice affects behaviour and cost**; **SageMaker Data Wrangler does tokenization**. Concepts only — no console steps |
+
+---
+---
+
 ## Things to note (Section 3 exam traps)
 
 **Amazon EMR**
@@ -1153,4 +2267,70 @@ You cannot just search for the word `"Gettysburg"`, because the model works in n
 - At query time you must hash the search term with the **same model**, then sort documents by that term's score.
 - **1 null/corrupt record out of many → drop it.** The decision depends on *how much* data is missing, not on a fixed rule.
 - 🚨 **Cleanup order (innermost first): stop + delete the serverless application → delete the workspace → delete the studio.** You cannot delete an application that is only *stopped-pending*, and **stopping is not deleting** — idle resources still bill.
+
+**Imputing Missing Data** ⭐
+- 🚨 **The single biggest heuristic: if asked for the BEST way to impute, it is almost never "mean replacement" and almost never "drop the rows".** Both are designed distractors.
+- **Mean replacement takes the mean of the COLUMN**, never the row. Pros: fast, preserves the overall mean and the sample size.
+- ⚠️ **Outliers/skew → use the MEDIAN instead of the mean.** Classic example: incomes skewed by a few billionaires.
+- 🔑 **Mean replacement's fatal flaw: it works only column-by-column, so it misses correlations between features.** Memorable example: it will claim a **10-year-old earns $50,000**.
+- **Mean replacement doesn't work on categorical data.** The nearest equivalent is the **most frequent value (mode)**.
+- 🚨 **Dropping rows risks BIAS.** If missingness correlates with something — e.g. **very high and very low earners are likeliest to hide their income** — dropping silently deletes whole groups. Ask: *is the missingness random, or patterned?*
+- Dropping is acceptable only when you have **plenty of data**, **few affected rows**, and no bias risk (like the one corrupt record in the Part 6 lab).
+- **Substituting a similar field** (copy the review summary into the blank full-text review) beats dropping and costs nothing.
+- 🔑 **KNN = find the K most similar rows and average their value.** Its advantage over mean replacement: **it uses relationships between features**. Best for **numerical** data; categorical is possible via **Hamming distance** but is not its strength.
+- 🔑 **Deep learning is the choice for CATEGORICAL imputation** — neural networks excel at categorisation. Downside: complex, lots of tuning and compute.
+- **Multiple regression** on the other features also works and can capture linear or non-linear relationships.
+- ⭐ **MICE = Multiple Imputation by Chained Equations = the state of the art.** 📌 If MICE appears as an option for "best way to impute missing data", it is very likely correct.
+- 🏆 **The real best answer is "get more/better data."** Imputation only papers over a gap you couldn't close.
+
+**Handling Unbalanced Data** ⭐
+- 🚨 **"Positive" = the thing you're testing for, NOT something good.** In fraud detection, **fraud is the positive case**. Don't let moral wording confuse you.
+- The core problem: with a **0.01% fraud rate**, a model can predict "not fraud" every time and claim **99.99% accuracy** while detecting nothing. 🔑 **High accuracy can hide a useless model.**
+- 📌 Mainly a problem with **neural networks**.
+- **Oversampling** = **duplicate** minority rows at random. Crude, but it genuinely works with neural networks.
+- **Undersampling** = **delete** majority rows. ⚠️ **Usually the wrong answer — you're throwing information away.** Defensible only as a **scaling workaround**, and even then **adding compute/clustering is the better fix**.
+- ⭐ **SMOTE = Synthetic Minority Over-sampling TEchnique.** It **generates new** minority samples by running **KNN** on each minority sample and taking the **mean of its neighbours** — and it also undersamples the majority class.
+- 🔑 **SMOTE beats plain oversampling** because the new rows are *fabricated but grounded in real data*, not identical copies. If SMOTE is an option for unbalanced data, it's very likely correct.
+- 🧠 **KNN shows up twice**: imputation (Part 7) and SMOTE (Part 8). Same idea — find similar rows, average them.
+- **Threshold adjustment** is a separate lever: models output a **probability**, and you pick the cut-off.
+- 🔑 **RAISE threshold → fewer false positives, more false negatives. LOWER threshold → more false positives, fewer false negatives.** You can never improve both.
+- 🚨 The decision rests on **the relative cost of a false positive vs a false negative** — a business judgement. For fraud, missing real fraud usually costs more than a false alarm.
+
+**Handling Outliers** ⭐
+- **Variance = σ² = the average of the squared differences from the mean.** **Standard deviation = σ = √variance.** 🔑 That's why variance is written *sigma squared*.
+- Differences are **squared** so that **negatives don't cancel positives** and so that **outliers are amplified**.
+- Worked example to recognise: `1, 4, 5, 4, 8` → mean **4.4**, variance **5.04**, σ **2.24** → **1 and 8 are the outliers**.
+- 🔑 **Outliers are identified by how many standard deviations they sit from the mean** — but **the cut-off (1σ, 2σ, 3σ) is a judgement call**, not a rule.
+- **Box-and-whisker plots define an outlier as beyond 1.5 × the interquartile range (IQR).** Memorise the **1.5**.
+- ⭐⭐ **Random Cut Forest = AWS's outlier/anomaly detection algorithm**, found in **QuickSight, Kinesis Data Analytics and SageMaker**. 🚨 The instructor says AWS is "really proud" of it — **if RCF is an option on an anomaly-detection question, it's very likely the answer.**
+- 🔑 **Remove outliers only when they're inconsistent with what you're modelling** — bots and malicious traffic in web logs, or power users who'd dominate a recommender.
+- 🚨 **Do NOT remove outliers just to make numbers look nicer.** If someone asked for the **mean** US income, the billionaires belong in it. If they wanted a figure outliers can't skew, they'd have asked for the **median**.
+- 📌 In the demo, the reject-outliers function centred on the **median**, not the mean — because the mean is itself distorted by the outlier you're hunting.
+
+**Binning, Transforming, Encoding, Scaling, Shuffling** ⭐
+- **Binning = numerical → categorical by range** (ages 20–29 → "20s").
+- 🔑 **The only legitimate reason to bin is uncertainty/error in the measurement.** Binning to suit a categorical model **throws information away**.
+- ⭐ **Quantile binning = bins with an EQUAL NUMBER of samples**, based on position in the distribution. That one fact is the whole question.
+- **Transforming** = apply a function to a feature. **Exponential trend → log transform** to make it linear. (Third time this idea appears: Parts 4, 5, 10.)
+- 🔑 **The YouTube paper example: for a numeric feature `x` they also feed in `x²` and `√x`**, to capture **super-linear** and **sub-linear** trends. Note they **add** features rather than replace — at the cost of more dimensions.
+- ⭐⭐ **One-hot encoding — the instructor says you will probably see it on the exam.** One bucket per category, a **single `1`**, zeros everywhere else. Digit `8` out of 0–9 → `0 0 0 0 0 0 0 0 1 0` (the **ninth** slot, since counting starts at 0).
+- 🔑 **Why one-hot: neurons are on/off**, and raw category numbers would wrongly imply an ordering (8 > 1).
+- **Scaling/normalising:** most models need comparable ranges, and neural networks prefer data **normally distributed around zero**. Without it, **large-magnitude features (income 50,000) dominate small ones (age 30)** for no good reason.
+- 📌 **Decision trees are the exception — they don't really care about scale.**
+- **`MinMaxScaler`** in scikit-learn's **preprocessing** module is the standard tool.
+- 🚨 **If the model predicts a NUMBER, you must reverse the scaling on the output** or the prediction is meaningless.
+- **Shuffling** removes any **residual signal from the order in which data was collected**. Cheap, easy to forget, and has rescued genuinely bad models.
+
+**Tokenization & Text Preprocessing for AI** ⭐
+- **Tokenization = turning text into numbers** a model can process. Models do maths, not words.
+- 🔑 **A token is NOT a word.** It can be a **word, a subword, a phrase, or a model-specific unit** — whatever carries the meaning. This is the single most testable line.
+- **Tokens are converted into embedding vectors** that encode the token's meaning.
+- Memorable example: **`afib` split into `a` + `fib`** — two tokens with unrelated meanings, when it should have been one medical concept. Domain jargon is where general tokenizers struggle.
+- 🔑 **Your choice of tokenizer changes (a) model behaviour and (b) the token count — and you are billed per token.** Both halves matter.
+- Text prep: **lowercase**, **remove/handle unwanted characters**, and ⭐ **filter out irrelevant text** — irrelevant context **confuses the AI** (and costs money).
+- Domain work: **add training examples for domain quirks**, and make sure **underrepresented cases are represented** (same principle as unbalanced data in Part 8).
+- ⭐ **The stated goal: make training data representative and useful WITHOUT changing its intended meaning.**
+- **SageMaker Data Wrangler has a tokenization feature**, plus the other custom transforms. Most AI models also tokenize under the hood.
+- 📌 **The exam tests concepts, not console steps** — the instructor says so directly, since the SageMaker UI changes often.
+- ⚠️ *Real-world caveat (not the exam answer):* **don't lowercase text for modern LLMs** — case carries meaning and modern tokenizers are case-aware.
 - **Zeppelin** = interactive Spark notebook in a browser, with Spark SQL and matplotlib/seaborn visualisation.

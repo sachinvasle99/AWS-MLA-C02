@@ -1,19 +1,22 @@
 # Section 3 – Data Transformation, Integrity, and Feature Engineering
 
 **Parts in this section**
-1. [Amazon EMR](#1-amazon-emr) — managed Hadoop/Spark clusters, node types, storage
+1. [Amazon EMR](#1-amazon-emr) — managed Hadoop and Spark clusters, node types, storage
 2. [EMR Serverless & EMR on EKS](#2-emr-serverless--emr-on-eks) — automatic capacity, lifecycle, Kubernetes
-3. [Hadoop and Apache Spark](#3-hadoop-and-apache-spark) — HDFS/YARN/MapReduce, Spark components, **MLlib**
-4. [Feature Engineering & the Curse of Dimensionality](#4-feature-engineering--the-curse-of-dimensionality) — what features are, why fewer is better, PCA & K-Means
-5. [TF-IDF and N-grams](#5-tf-idf-and-n-grams) — term relevance, the TF-IDF matrix, unigrams/bigrams, Spark on EMR
-6. [Lab — TF-IDF on EMR Studio with PySpark](#6-lab--tf-idf-on-emr-studio-with-pyspark) — EMR Studio hierarchy, the Spark ML pipeline, cleanup
-7. [Imputing Missing Data](#7-imputing-missing-data) — mean replacement, dropping, KNN, deep learning, **MICE**
-8. [Handling Unbalanced Data](#8-handling-unbalanced-data) — oversampling, undersampling, **SMOTE**, threshold tuning
+3. [Hadoop and Apache Spark](#3-hadoop-and-apache-spark) — HDFS, YARN, MapReduce, Spark parts, **MLlib**
+4. [Feature Engineering & the Curse of Dimensionality](#4-feature-engineering--the-curse-of-dimensionality) — what features are, why fewer is better, PCA and K-Means
+5. [TF-IDF and N-grams](#5-tf-idf-and-n-grams) — how important a word is, the TF-IDF matrix, unigrams and bigrams
+6. [Lab — TF-IDF on EMR Studio with PySpark](#6-lab--tf-idf-on-emr-studio-with-pyspark) — EMR Studio layers, the Spark steps, cleanup
+7. [Imputing Missing Data](#7-imputing-missing-data) — mean, dropping rows, KNN, deep learning, **MICE**
+8. [Handling Unbalanced Data](#8-handling-unbalanced-data) — oversampling, undersampling, **SMOTE**, thresholds
 9. [Handling Outliers](#9-handling-outliers) — variance, standard deviation, IQR, **Random Cut Forest**
-10. [Binning, Transforming, Encoding, Scaling, Shuffling](#10-binning-transforming-encoding-scaling-shuffling) — the rest of the feature-engineering toolkit
+10. [Binning, Transforming, Encoding, Scaling, Shuffling](#10-binning-transforming-encoding-scaling-shuffling) — the rest of the feature engineering tools
 11. [Tokenization & Text Preprocessing for AI](#11-tokenization--text-preprocessing-for-ai) — tokens vs words, embeddings, token cost, Data Wrangler
+12. [Data Masking and Anonymization](#12-data-masking-and-anonymization) — hiding PII, shuffling, encryption, hashing
 
-> These notes cover only the lectures I didn't already know, so the part numbers are mine, not the course's lecture numbers.
+> ⚠️ **Note:** Part 12 comes from the course **security section**, not this one. Move it later if you want it kept separate.
+
+> These notes cover only the lectures I did not already know. So the part numbers are mine, not the course lecture numbers.
 > Related reference files: [01-data-preparation.md](01-data-preparation.md), [02-feature-engineering.md](02-feature-engineering.md)
 
 ---
@@ -21,46 +24,46 @@
 
 # 1. Amazon EMR
 
-**EMR = Elastic MapReduce.**
+**EMR means Elastic MapReduce.**
 
-> ⚠️ **The name is misleading.** MapReduce itself is largely **obsolete**, and EMR is far more than a Hadoop cluster. What you actually use are the technologies built **on top of** Hadoop.
+> ⚠️ **The name is confusing.** MapReduce itself is old and not used much now. EMR gives you much more than that. The useful parts are the tools that run **on top of** Hadoop.
 
 ## 1.1 What EMR is
 
-> **A managed Hadoop framework running on EC2 instances.**
+> **EMR is a managed Hadoop system that runs on EC2 machines.**
 
-**Comes pre-installed (the parts you really use):**
+AWS installs and runs Hadoop for you. These tools come pre-installed:
 
-| Framework | What it's for |
+| Tool | What it does |
 |---|---|
-| **Spark** | The main one — fast distributed processing |
-| **HBase** | NoSQL database on Hadoop |
-| **Presto** | Distributed SQL queries |
-| **Flink** | Stream processing |
-| **Hive** | SQL-like queries over Hadoop data |
-| Hadoop + MapReduce | The base layer |
+| **Spark** | The main one. Fast processing across many machines |
+| **HBase** | A NoSQL database on Hadoop |
+| **Presto** | Runs SQL queries across many machines |
+| **Flink** | Processes streaming data |
+| **Hive** | Lets you query Hadoop data using SQL-like commands |
+| Hadoop + MapReduce | The base layer everything sits on |
 
-**EMR Notebook** — like a Jupyter notebook that runs on your EMR cluster, with several AWS integration points.
+**EMR Notebook** is like a Jupyter notebook. It runs on your EMR cluster and connects to several AWS services.
 
 ## 1.2 ⭐ Why EMR matters for machine learning
 
-> If you have a **massive dataset** that needs preparing, normalising or scaling **before** it goes into your algorithms, EMR **distributes that processing across an entire cluster of computers**.
+> You have a very large dataset. You need to clean it, scale it or normalise it **before** training a model. **EMR splits that work across many machines.**
 
-For truly large datasets, one machine isn't enough — you need a cluster to prepare data **in parallel** before training. That's EMR's role in an ML pipeline.
+One machine is not enough for very large data. A cluster can prepare the data **in parallel**. That is the job EMR does in a machine learning pipeline.
 
 ---
 
-## 1.3 Cluster anatomy — the three node types
+## 1.3 The three node types
 
-A **cluster** is a collection of EC2 instances. Each instance is a **node**, and each node has a **node type** (its role).
+A **cluster** is a group of EC2 machines. Each machine is called a **node**. Each node has a **type**, which is its job in the cluster.
 
 ```
             ┌─────────────────────────────────────┐
-            │   MASTER NODE (aka leader node)     │
-            │   coordinates everything            │
-            │   • distributes data and tasks      │
-            │   • tracks task status              │
-            │   • monitors cluster health         │
+            │   MASTER NODE (also called leader)  │
+            │   it is the boss                    │
+            │   • gives out data and tasks        │
+            │   • tracks if tasks finished        │
+            │   • watches cluster health          │
             └──────────────┬──────────────────────┘
                            │
           ┌────────────────┴────────────────┐
@@ -68,63 +71,63 @@ A **cluster** is a collection of EC2 instances. Each instance is a **node**, and
   ┌─────────────────┐              ┌──────────────────┐
   │  CORE NODES     │              │  TASK NODES      │
   │  run tasks      │              │  run tasks ONLY  │
-  │  + store data   │              │  NO HDFS storage │
-  │    on HDFS      │              │  OPTIONAL        │
+  │  AND store data │              │  store NOTHING   │
+  │  on HDFS        │              │  OPTIONAL        │
   └─────────────────┘              └──────────────────┘
 ```
 
-| Node type | Runs tasks? | Stores data on HDFS? | Required? |
+| Node type | Runs tasks? | Stores data on HDFS? | Needed? |
 |---|---|---|---|
-| **Master / Leader** | Coordinates | — | ✅ **Every cluster has one** |
-| **Core** | ✅ | ✅ | ✅ At least one in a **multi-node** cluster |
-| **Task** | ✅ | ❌ | ❌ **Optional** |
+| **Master / Leader** | It manages the others | No | ✅ **Every cluster has one** |
+| **Core** | ✅ Yes | ✅ Yes | ✅ At least one, if you have more than one node |
+| **Task** | ✅ Yes | ❌ No | ❌ **Optional** |
 
-**Master node:** every cluster has exactly one. You can even run a **single-node cluster** (master only) if the work fits on one machine.
+**Master node.** Every cluster has exactly one. If the work is small, you can run a **single node cluster** with only a master.
 
-**Core nodes:** run tasks **and** store data on **HDFS**.
+**Core nodes.** They run tasks **and** store data on **HDFS**.
 
-**Task nodes:** run tasks but **store nothing**.
+**Task nodes.** They run tasks but store no data.
 
-### 🔑 Why task nodes matter — the Spot instance trick
+### 🔑 Why task nodes are useful: the Spot instance trick
 
-Because task nodes **don't touch HDFS**, no permanent cluster data lives on them. So you can **add and remove them freely** without affecting storage.
+Task nodes do not store any data. So if you remove one, no data is lost. You can **add and remove them any time**.
 
-> **That makes task nodes a perfect fit for Spot instances.** Add them for a sudden heavy one-off job, remove them afterwards, and the cluster carries on happily.
+> **This makes task nodes a good match for Spot instances.** Spot instances are cheap, but AWS can take them away at any time. That is fine here, because task nodes hold no data.
 
-This is a classic **cost-optimisation** answer: *"use Spot instances for task nodes."*
+If a question asks how to **lower the cost** of extra computing power, the answer is usually: **use Spot instances for task nodes.**
 
 ---
 
-## 1.4 Transient vs long-running clusters
+## 1.4 Transient and long-running clusters
 
 | | **Transient cluster** | **Long-running cluster** |
 |---|---|---|
-| Lifecycle | **Auto-terminates** once all defined steps finish | Runs until you **manually terminate** it |
-| Use when | You have a **predefined, repeatable sequence** | **Ad-hoc queries**, experimenting with datasets |
-| Why | **Saves money** — you don't pay for an idle cluster | You don't know upfront what you want to do |
+| When does it stop? | **It stops by itself** after all the steps finish | It runs until **you stop it** |
+| Use it when | You have a **fixed list of steps** that you repeat | You want to **explore data** and try things |
+| Why | **It saves money.** You do not pay for an idle cluster | You do not know in advance what you want to do |
 
-**Typical transient cluster steps:**
+**A normal transient cluster does this:**
 ```
-load input data → process it → store the output → shut down the cluster
+load the data  →  process it  →  save the output  →  shut down
 ```
 
-**How you submit work** (either style):
-- **Connect directly to the master node** via EC2 and run jobs from the terminal
-- **Submit ordered steps** through the AWS console
+**Two ways to give work to a cluster:**
+- **Log in to the master node** over EC2 and run jobs from the terminal
+- **Submit a list of steps** in the AWS console, and they run in order
 
 ---
 
-## 1.5 AWS integration points
+## 1.5 Which AWS services EMR works with
 
-| Service | Role |
+| Service | What it does here |
 |---|---|
-| **EC2** | The underlying instances that make up the nodes |
-| **VPC** | Run the cluster inside a virtual network |
-| **S3** | Store input and output data **instead of HDFS** |
-| **CloudWatch** | Monitor cluster performance, set alarms on individual nodes |
-| **IAM** | Permissions to the cluster |
-| **CloudTrail** | Audit trail of requests made to cluster services |
-| **AWS Data Pipeline** | Schedule and start clusters that run predefined steps |
+| **EC2** | The machines that the nodes run on |
+| **VPC** | Runs the cluster inside your own network |
+| **S3** | Stores the input and output data **instead of HDFS** |
+| **CloudWatch** | Watches how the cluster performs. You can set alarms on each node |
+| **IAM** | Controls who can use the cluster |
+| **CloudTrail** | Keeps a record of who did what |
+| **AWS Data Pipeline** | Starts clusters on a schedule and runs a fixed list of steps |
 
 ---
 
@@ -132,51 +135,51 @@ load input data → process it → store the output → shut down the cluster
 
 ### HDFS — Hadoop Distributed File System (the default)
 
-- **Distributed and scalable**; spreads data **across every instance** in the cluster
-- Stores **multiple copies on different instances**, so no data is lost if one instance fails
-- Every file is stored as **blocks**, distributed across the cluster
-- **Default block size: 128 MB**
+- It spreads the data **across all the machines** in the cluster
+- It keeps **several copies on different machines**. If one machine dies, the data is still safe
+- Every file is split into **blocks** and spread around
+- **Default block size is 128 MB**
 
-| ✅ Advantage | ❌ Disadvantage |
+| ✅ Good | ❌ Bad |
 |---|---|
-| **Much faster** — data is local to the nodes doing the processing, no network round-trip | **Ephemeral** — when you terminate the cluster, **the data goes with it** |
+| **Much faster.** The data sits on the same machine that processes it, so nothing travels over the network | **The data is temporary.** When you shut down the cluster, **the data is gone** |
 
-> **Hadoop's clever bit:** it tries to run the code that processes a piece of data **on the same node where that data is stored**. That locality is why HDFS performs so well.
+> **A clever thing Hadoop does:** it tries to run the code **on the same machine where the data already is**. The data does not have to move. This is why HDFS is fast.
 
-### EMRFS — using S3 as if it were HDFS
+### EMRFS — using S3 instead of HDFS
 
-> 🔑 **The key point about EMR storage: you can use S3 in place of HDFS.**
+> 🔑 **The most important EMR storage fact: you can use S3 in place of HDFS.**
 
-**EMRFS** lets you access **S3 as though it were an HDFS file system** — and it's still fast.
+**EMRFS** lets EMR read and write S3 as if S3 were HDFS. It is still fast.
 
-- Data **survives cluster termination** (that's the whole point)
-- Optional **consistent view** for S3 consistency, which can use **DynamoDB** to track consistency
+- The data **stays safe after you shut down the cluster**. That is the main reason to use it
+- There is an optional **consistent view** setting. It can use **DynamoDB** to keep track of consistency
 
 ### The other two options
 
-| Storage | Use |
+| Storage | When you use it |
 |---|---|
-| **Local file system** | Ephemeral, **not distributed** — useful on the master node for staging data |
-| **EBS for HDFS** | HDFS can be backed by **Elastic Block Store** |
+| **Local file system** | Temporary and only on one machine. Useful on the master node for holding files for a short time |
+| **EBS for HDFS** | You can put HDFS on top of **Elastic Block Store** |
 
 ### Storage summary
 
 | | **HDFS** | **EMRFS (S3)** |
 |---|---|---|
-| Speed | **Faster** (data local to compute) | Fast, but over the network |
-| Survives cluster termination | ❌ **No** | ✅ **Yes** |
-| Block size | 128 MB default | — |
+| Speed | **Faster.** Data is on the same machine | Fast, but it travels over the network |
+| Does the data survive shutdown? | ❌ **No** | ✅ **Yes** |
+| Block size | 128 MB by default | Not applicable |
 
 ---
 
 ## 1.7 Cost and resizing
 
-| Aspect | Detail |
+| Topic | Detail |
 |---|---|
-| **Billing** | **Per hour**, plus the underlying **EC2 charges** |
-| **Core node failure** | EMR **automatically provisions a new node** — you don't manage it |
-| **Task nodes** | **Add and remove on the fly**, ideal for **Spot instances** |
-| **Core nodes** | Can be **resized on a running cluster** (useful for capacity planning) |
+| **Billing** | You pay **per hour**, plus the normal **EC2 cost** underneath |
+| **If a core node fails** | EMR **replaces it automatically**. You do not have to do anything |
+| **Task nodes** | You can **add and remove them while the cluster runs**. Good for Spot instances |
+| **Core nodes** | You can **change how many you have while the cluster runs** |
 
 ---
 
@@ -189,59 +192,60 @@ load input data → process it → store the output → shut down the cluster
 
 ## 2.1 The idea
 
-Same as EMR, with **one step removed: you no longer define how much capacity you need.**
+It is the same as EMR, but with **one job removed. You no longer say how much capacity you need.**
 
-> **EMR Serverless figures out how many nodes the cluster needs, automatically.**
+> **EMR Serverless works out how many machines the job needs, by itself.**
 
-### 🔑 The real problem it solves
+### 🔑 The real problem it fixes
 
-In Apache Spark, guessing capacity is genuinely painful:
+With Apache Spark, guessing how much capacity you need is hard:
 
 ```
-Guess too small  →  job runs out of memory  →  FAILS HALFWAY THROUGH
-                 →  you've wasted time and money
-                 →  and there's no good way to predict the right size upfront
+You guess too small  →  the job runs out of memory
+                     →  IT FAILS HALFWAY THROUGH
+                     →  you wasted time and money
+                     →  and it is hard to guess right next time either
 ```
 
-> **That's the pain point.** EMR Serverless provisions the capacity your job needs so you can **focus on the script instead of the sizing**.
+> **That is the pain.** EMR Serverless gives the job the capacity it needs. You can think about your script instead of the machine sizes.
 
 ## 2.2 How you use it
 
-1. **Choose your EMR release and runtime** — Spark, Hive, or Presto (same as normal EMR)
-2. **Submit queries and scripts via job run requests** — you don't log into a master node
-3. Everything references **S3**: your script lives in S3, your data lives in S3, your output goes to S3
+1. **Pick the EMR version and the engine** you want: Spark, Hive, or Presto. Same as normal EMR
+2. **Send your work as a job run request.** You do not log in to a master node
+3. Everything uses **S3**. Your script is in S3, your data is in S3, and the output goes to S3
 
 ```
-   Your script in S3  ──►  EMR Serverless  ──►  output + logs back to S3
-                             (works out the
-                              capacity itself)
+   Your script in S3  ──►  EMR Serverless  ──►  output and logs back to S3
+                            (it works out the
+                             capacity itself)
 ```
 
-## 2.3 ⚠️ It's not "serverless" the way Lambda is
+## 2.3 ⚠️ It is not serverless in the same way as Lambda
 
-> Under the hood you're still running **Spark / Hive / Presto**, and those technologies **assume you know something about worker nodes and drivers**.
+> Underneath, you are still running **Spark, Hive or Presto**. Those tools still expect you to know something about worker nodes and drivers.
 
-If you want to tune Spark at that level, you still configure executor cores, driver cores, memory, etc.
+If you want to tune Spark, you still set things like executor cores, driver cores and memory.
 
-**What actually changes:**
+**Here is what actually changes:**
 
-| You still control | You no longer know/manage |
+| You still control this | You no longer know or manage this |
 |---|---|
-| Executor and driver configuration | **How many** nodes there are |
-| Spark submit parameters | **Where** they're running |
+| Executor and driver settings | **How many** machines there are |
+| Spark submit settings | **Where** those machines are running |
 
 ## 2.4 Setting it up
 
 | Step | Detail |
 |---|---|
-| **1. IAM user** | Interacts with EMR Serverless via the **AWS CLI** |
-| **2. Job execution role** | An IAM role **for the job itself**, granting access to: EMR Serverless, your **scripts and data in S3**, **Glue** (for Spark SQL metadata), and any **KMS keys** |
-| **3. Create the application** | Choose Spark, Hive, etc. |
-| **4. Submit the job** | Via an EMR job request pointing to your script |
+| **1. IAM user** | A user that talks to EMR Serverless through the **AWS CLI** |
+| **2. Job execution role** | An IAM role **for the job itself**. It needs access to EMR Serverless, your **script and data in S3**, **Glue** (for Spark SQL table information), and any **KMS keys** |
+| **3. Create the application** | Choose Spark, Hive, and so on |
+| **4. Send the job** | Point an EMR job request at your script |
 
-> 📅 **Dated detail:** the lecture says **CLI only** — no console or SDK support. The instructor expected that to change, and it has. Don't treat "CLI only" as a current fact.
+> 📅 **This part of the lecture is old:** it says you can only use the **CLI**, with no console or SDK. The instructor expected that to change, and it did. Do not learn "CLI only" as a current fact.
 
-### Example command structure
+### What the command looks like
 
 ```bash
 aws emr-serverless start-job-run \
@@ -257,134 +261,133 @@ aws emr-serverless start-job-run \
   --configuration-overrides '{ ... CloudWatch logs → S3 path ... }'
 ```
 
-Note what's in there: **entry point** (the script), **arguments** (e.g. where to write output), **Spark submit parameters** (executor cores, driver cores — you're *still* sizing processes), and **configuration overrides** (e.g. send CloudWatch logs to an S3 path).
+Look at what is in there. The **entry point** is your script. The **arguments** say where to write the output. The **Spark submit parameters** set executor cores and driver cores, so you are **still choosing sizes**. The **configuration overrides** do things like send CloudWatch logs to an S3 path.
 
-## 2.5 ⭐ Application lifecycle — and the billing trap
+## 2.5 ⭐ The application lifecycle, and the billing trap
 
 ```
-   CREATE application ──► (fails) ──► auto-terminates
+   CREATE application ──► (if it fails) ──► it stops by itself
           │
           ▼
-      CREATED ──────────► TERMINATE (optional, straight away)
+      CREATED ──────────► TERMINATE (you can stop here if you want)
           │
           ▼
-       START ──► RUNNING ──► succeeds ──┐
-          ▲                  fails    ──┤
-          │                             ▼
-          └──── run again ◄──────── STOPPED ──► TERMINATE/DELETE
+       START ──► RUNNING ──► it succeeds ──┐
+          ▲                  it fails    ──┤
+          │                                ▼
+          └──── run again ◄──────── STOPPED ──► TERMINATE / DELETE
 ```
 
-**None of this is automatic.** You must explicitly call: `create application`, `start application`, `stop application`, and **`delete application`** when finished.
+**None of this happens on its own.** You must run each command yourself: `create application`, `start application`, `stop application`, and **`delete application`** when you have finished.
 
-> 🚨 **The trap the instructor stresses:** students assume EMR Serverless means you can't forget to shut things down. **Wrong.**
+> 🚨 **The trap the instructor warns about.** People think "serverless" means you cannot forget to shut things down. **That is wrong.**
 >
-> **If you forget to delete the application, you are STILL BILLED — even while it sits idle doing nothing.**
+> **If you forget to delete the application, you keep paying. Even when it is sitting idle and doing nothing.**
 >
 > EMR Serverless manages *capacity* for you. It does **not** manage your *resources* for you.
 
-*(Practical note for your own AWS account: treat this exactly like a normal EMR cluster — delete the application when you're done.)*
+*(For your own AWS account: treat it like a normal EMR cluster. Delete the application when you finish.)*
 
 ## 2.6 Pre-initialized capacity
 
-You can give EMR Serverless a **starting hint** instead of letting it start from nothing.
+You can give EMR Serverless a **starting hint**, so it does not begin from zero.
 
 ```
 initialCapacity:
-   DRIVER   →  5 drivers,  with set vCPU + memory each
+   DRIVER   →  5 drivers, each with a set vCPU and memory
    EXECUTOR →  50 executors, 4 vCPUs and 8 GB each
 
 maximumCapacity:
-   400 vCPUs max, 1 TB memory max      ← the safety net
+   400 vCPUs maximum, 1 TB memory maximum      ← the safety limit
 ```
 
-| Setting | Why |
+| Setting | Why you use it |
 |---|---|
-| **Pre-initialized / initial capacity** | For a demanding job, start with enough capacity out of the gate so it runs smoothly instead of ramping up from zero |
-| **Maximum capacity** | A **safeguard** — stops a runaway job consuming unlimited resources (and unlimited money) |
+| **Pre-initialized capacity** | For a heavy job, start with enough capacity straight away. The job runs smoothly instead of slowly growing from zero |
+| **Maximum capacity** | A **safety limit**. It stops a runaway job from using unlimited resources, and unlimited money |
 
-**Even with pre-initialized capacity, EMR Serverless still adapts:** it analyses the resources actually needed, schedules workers when required, and releases them when not.
+**Even with a starting hint, EMR Serverless still adjusts.** It looks at what the job actually needs, adds workers when they are needed, and removes them when they are not.
 
-### 🔑 The Spark 10% overhead rule
+### 🔑 The Spark 10% memory rule
 
-> **Spark adds a 10% overhead to any memory requested for drivers and executors.**
-> So **request at least 10% more memory than your job actually needs.**
+> **Spark adds 10% extra memory on top of what you ask for, for drivers and executors.**
+> So **ask for at least 10% more memory than the job really needs.**
 
-The instructor explicitly flags this as the kind of detail that could appear on the exam.
+The instructor says directly that this is the kind of small fact that can appear on the exam.
 
-## 2.7 Region and AZ scope
+## 2.7 Region and availability zones
 
-Runs **within a single region**, across **multiple availability zones**.
+It runs in **one region**, and across **several availability zones**.
 
 ## 2.8 Security
 
-Essentially the same as EMR:
+Almost the same as normal EMR:
 
-| Area | Protection |
+| Area | How it is protected |
 |---|---|
-| **At rest (S3 via EMRFS)** | Server-side or client-side encryption, **SSE-KMS** etc. |
-| **In transit — EMR nodes ↔ S3** | **TLS** |
-| **Ephemeral local disks on nodes** | Encrypted |
-| **Driver ↔ executor communication** | **Encrypted automatically** |
-| **Glue Metastore ↔ EMR (Hive)** | Encrypted in transit with **TLS** |
+| **Data at rest in S3 (through EMRFS)** | Encryption on the server or the client, for example **SSE-KMS** |
+| **Data moving between EMR and S3** | **TLS** |
+| **Temporary local disks on the machines** | Encrypted |
+| **Traffic between driver and executors** | **Encrypted automatically** |
+| **Glue Metastore to EMR (for Hive)** | Encrypted while moving, using **TLS** |
 
-> 📌 Documentation note worth remembering: you can **force HTTPS on in-transit traffic to S3** using the **`aws:SecureTransport` policy condition**.
+> 📌 Worth remembering: you can **force traffic to S3 to use HTTPS** with the **`aws:SecureTransport`** policy condition.
 
 ---
 
 # Part B — EMR on EKS
 
-> **Run EMR (particularly Spark) inside Amazon EKS — Elastic Kubernetes Service.**
+> **This runs EMR, mainly Spark, inside Amazon EKS. EKS is Elastic Kubernetes Service.**
 
-**What it gives you:** submit a Spark job on EKS **without provisioning clusters for it**, with all the fully-managed benefits of EMR.
+**What you get:** you can run a Spark job on EKS **without building a cluster for it**. EMR still manages everything for you.
 
 ```
 ┌──────────────── EKS CLUSTER ────────────────┐
 │                                             │
 │  [ Spark app  ]  [ Analytics app ]          │
-│  (via EMR on     (something else            │
-│   EKS)            entirely)                 │
+│  (through EMR    (something                 │
+│   on EKS)         completely different)     │
 │                                             │
 │  [ Spark v3.x ]  [ Spark v2.x ]  ← different│
 │                                    versions │
-│        resources SHARED via Kubernetes      │
+│     Kubernetes SHARES the resources         │
 └─────────────────────────────────────────────┘
 ```
 
-## 2.9 Why use it
+## 2.9 Why you would use it
 
 | Benefit | Detail |
 |---|---|
-| **Share resources** | Spark runs alongside your **other Kubernetes applications** — better hardware utilisation, **ultimately saves money** |
-| **Multiple Spark versions** | Different versions can run side by side |
-| **Fully managed** | You don't set up your own Spark application inside EKS — EMR automates it |
-| **Kubernetes benefits** | Everything K8s gives you, instead of a standalone EMR cluster |
+| **Shared resources** | Spark runs next to your **other Kubernetes applications**. The hardware is used better, so **it costs less** |
+| **Several Spark versions** | Different versions can run at the same time |
+| **Fully managed** | You do not have to set up Spark inside EKS yourself. EMR does it |
+| **Kubernetes features** | You get everything Kubernetes gives you, instead of a separate EMR cluster |
 
 ## 2.10 What AWS does for you
 
-With a few clicks: choose your **Apache Spark version**, deploy an EMR workload to EKS, and EMR will:
-1. **Package the workload into a container**
-2. Provide **pre-built connectors** for integrating with other AWS services
+You pick your **Apache Spark version** and send the work to EKS. Then EMR will:
+1. **Put the workload into a container**
+2. Give you **ready-made connectors** for other AWS services
 3. **Deploy the container** on the EKS cluster
-4. **Manage scaling, logging and monitoring** of that workload
+4. **Handle scaling, logging and monitoring**
 
 ---
 ---
-
 # 3. Hadoop and Apache Spark
 
-# Part A — What Hadoop actually is
+# Part A — What Hadoop is
 
-Hadoop is **three modules sitting on a common foundation**. Everything else on an EMR cluster builds on top of these.
+Hadoop is **three parts sitting on top of a shared base**. Everything else on an EMR cluster is built on these.
 
 ```
         ┌─────────────────────────────────────────┐
-        │   MapReduce   │   Spark   │   Hive ...  │  ← processing frameworks
+        │   MapReduce   │   Spark   │   Hive ...  │  ← tools that process data
         ├─────────────────────────────────────────┤
-        │          YARN (resource negotiator)     │  ← decides who gets resources
+        │          YARN (resource manager)        │  ← decides who gets what
         ├─────────────────────────────────────────┤
-        │          HDFS (distributed file system) │  ← where data lives
+        │          HDFS (file system)             │  ← where the data lives
         ├─────────────────────────────────────────┤
-        │     Hadoop Core / Hadoop Common         │  ← libraries & utilities
+        │     Hadoop Core / Hadoop Common         │  ← shared code and tools
         └─────────────────────────────────────────┘
 ```
 
@@ -392,44 +395,44 @@ Hadoop is **three modules sitting on a common foundation**. Everything else on a
 
 | Layer | What it does |
 |---|---|
-| **Hadoop Core / Common** | The **libraries and utilities** everything else runs on — filesystem and OS abstraction, Java archives and startup scripts |
-| **HDFS** | The **distributed, scalable file system** |
-| **YARN** | **Yet Another Resource Negotiator** — manages cluster resources |
-| **MapReduce** | The original processing framework |
+| **Hadoop Core / Common** | The **shared code and tools** everything else needs. It handles the file system, the operating system, Java files and startup scripts |
+| **HDFS** | The **file system that spreads data across many machines** |
+| **YARN** | **Yet Another Resource Negotiator.** It manages the cluster resources |
+| **MapReduce** | The original tool for processing data |
 
-### HDFS (recap from Part 1, with the new detail)
-- Distributes data **across the instances** in the cluster
-- Stores **multiple copies on different instances** so nothing is lost if one instance fails
-- **Lost when the cluster terminates**
-- **Good for:** caching **intermediate results** during MapReduce processing, and workloads with **significant random I/O**
+### HDFS (from Part 1, with one new detail)
+- It spreads data **across the machines** in the cluster
+- It keeps **several copies on different machines**, so nothing is lost if a machine dies
+- **The data is gone when the cluster shuts down**
+- **It is good for:** holding **temporary results** during MapReduce, and jobs that read and write in **random places** a lot
 
-### YARN — the piece that changed everything
-> Introduced in **Hadoop 2.0** to **centrally manage cluster resources for multiple data processing frameworks**.
+### YARN — the part that changed everything
+> YARN came in **Hadoop 2.0**. Its job is to **manage cluster resources for many different processing tools**, not just one.
 
-🔑 **Why YARN matters:** it's what lets you run **something other than MapReduce** on a Hadoop cluster — which is exactly how Spark can sit on top of Hadoop.
+🔑 **Why YARN matters:** it lets you run **tools other than MapReduce** on a Hadoop cluster. This is exactly how Spark can run on Hadoop.
 
 ### MapReduce
-> A framework for processing **vast amounts of data in parallel** on large clusters of commodity hardware, **reliably and fault-tolerantly**. (Originally a Google idea from the early big-data days.)
+> A tool for processing **huge amounts of data at the same time** across many cheap machines. It keeps working even if a machine fails. The idea came from Google in the early big data days.
 
 You write two kinds of function:
 
 ```
-   MAP      →  maps data to key-value pairs ("intermediate results")
-               TRANSFORMS, reformats, extracts the data you need
+   MAP      →  turns data into key-value pairs (temporary results)
+               it CHANGES and PULLS OUT the data you need
                            │
                            ▼
-   REDUCE   →  combines those intermediate results, applies algorithms
-               AGGREGATES and distils down to the final answer
+   REDUCE   →  takes those temporary results and combines them
+               it ADDS THEM UP into the final answer
 ```
 
-| Function | Job | Memory hook |
+| Function | Its job | Easy way to remember |
 |---|---|---|
-| **Mapper** | **Transform and prepare** data | *Prepare* |
-| **Reducer** | **Aggregate** into a final answer | *Distil* |
+| **Mapper** | **Change and prepare** the data | *Prepare* |
+| **Reducer** | **Combine** it into one answer | *Summarise* |
 
-> This is why MapReduce is relevant to **exploratory data analysis** — mappers transform/extract, which is exactly data prep.
+> This is why MapReduce is linked to **exploring data**. Mappers change and pull out data, and that is what data preparation is.
 
-> ⚠️ **But: Apache Spark has largely replaced MapReduce.** Thanks to YARN, Spark runs on your Hadoop cluster, using Hadoop's resource negotiator and file system — just **faster**.
+> ⚠️ **But Apache Spark has mostly replaced MapReduce.** Because of YARN, Spark can run on your Hadoop cluster. It uses Hadoop's resource manager and file system, but it is **faster**.
 
 ---
 
@@ -437,48 +440,48 @@ You write two kinds of function:
 
 ## 3.2 What Spark is
 
-> An **open-source distributed processing system** for big data workloads. Optionally installed on your EMR cluster. **The modern replacement for MapReduce.**
+> Spark is an **open source system that processes big data across many machines**. You can install it on your EMR cluster. **It is the modern replacement for MapReduce.**
 
-**Why it's fast:**
-- **In-memory caching**
-- **Optimised query execution**
-- 🔑 **A Directed Acyclic Graph (DAG)** — its main trick. The DAG lets Spark understand **dependencies between steps** and **schedule them far more effectively** than MapReduce.
+**Why it is fast:**
+- It **keeps data in memory** instead of writing to disk
+- It **improves your queries** before running them
+- 🔑 It uses a **Directed Acyclic Graph (DAG)**. This is its main trick. The DAG shows Spark **which steps depend on which other steps**, so it can **plan the work much better** than MapReduce.
 
-**APIs:** **Java, Scala, Python, R**
+**Languages you can use:** **Java, Scala, Python, R**
 
-**Supports code reuse across:** batch processing, interactive queries, real-time analytics, machine learning, graph processing.
+**You can reuse the same code for:** batch jobs, interactive queries, real time analytics, machine learning and graph processing.
 
-> ⚠️ **What Spark is NOT for: OLTP** (transactional databases) **or plain batch processing jobs.** It's for **transforming data as it comes in**. Expect this as a distractor.
+> ⚠️ **What Spark is NOT for: OLTP** (normal transactional databases) **or simple batch jobs.** Spark is for **changing data as it arrives**. Expect this as a wrong answer option on the exam.
 
-## 3.3 How Spark works under the hood
+## 3.3 How Spark works inside
 
 ```
    ┌──────────────────────────┐
    │   DRIVER PROGRAM         │   ← the code you write
-   │   (SparkContext object)  │
+   │   (the SparkContext)     │
    └────────────┬─────────────┘
-                │ ① connects to
+                │ ① it connects to
                 ▼
    ┌──────────────────────────┐
-   │   CLUSTER MANAGER        │   ← YARN, or Spark's own built-in one
-   │   allocates resources    │
+   │   CLUSTER MANAGER        │   ← YARN, or Spark's own one
+   │   it hands out resources │
    └────────────┬─────────────┘
-                │ ② acquires executors
+                │ ② it gets executors
                 ▼
    ┌──────────────────────────┐
-   │   EXECUTORS on nodes     │   ← run computations, store data
-   │   ③ receive app code     │
-   │   ④ receive tasks        │
+   │   EXECUTORS on machines  │   ← they do the work and hold data
+   │   ③ they get your code   │
+   │   ④ they get the tasks   │
    └──────────────────────────┘
 ```
 
-1. The **driver program** (your code) coordinates everything via the **SparkContext**
-2. SparkContext connects to a **cluster manager** — **YARN**, or **Spark's own built-in manager** if you're not on Hadoop
-3. Spark **acquires executors** on cluster nodes — processes that **run computations and store data**
-4. The **application code** is sent to the executors
-5. SparkContext **sends tasks** to the executors to run
+1. The **driver program** is your code. It controls everything through the **SparkContext**
+2. The SparkContext connects to a **cluster manager**. This is **YARN**, or **Spark's own manager** if you are not using Hadoop
+3. Spark **gets executors** on the machines. Executors are processes that **do the work and hold data**
+4. Your **code is sent** to the executors
+5. The SparkContext **sends tasks** to the executors to run
 
-## 3.4 Spark components
+## 3.4 The parts of Spark
 
 ```
 ┌──────────┬──────────────┬─────────┬──────────┐
@@ -488,257 +491,255 @@ You write two kinds of function:
 └──────────────────────────────────────────────┘
 ```
 
-### Spark Core — the foundation
-Handles **memory management, fault recovery, scheduling, distributing and monitoring jobs, and interacting with storage systems.** APIs in Java, Scala, Python, R.
+### Spark Core — the base
+It handles **memory, recovery after failures, scheduling, sending out jobs, watching jobs, and talking to storage**. It has APIs in Java, Scala, Python and R.
 
-Its low-level data structure is the **RDD — Resilient Distributed Dataset**: a logical collection of data **partitioned across compute nodes**.
+Its basic data structure is the **RDD, or Resilient Distributed Dataset**. An RDD is a set of data **split up across the machines**.
 
 ### Spark SQL — ⭐ the one to know
-> A **distributed query engine** providing low-latency interactive queries **up to 100× faster than MapReduce**.
+> It is a **query engine that works across many machines**. It runs interactive queries **up to 100 times faster than MapReduce**.
 
 | Feature | Detail |
 |---|---|
-| **Optimiser** | **Cost-based optimiser** |
-| **Storage** | **Columnar storage** + **code generation** for fast queries |
+| **Optimiser** | A **cost based optimiser** |
+| **Storage** | **Columnar storage** and **code generation** make queries fast |
 | **Data sources** | **JDBC, ODBC, JSON, HDFS, Hive, ORC, Parquet** |
-| **Hive** | Can query Hive tables using **HiveQL** |
+| **Hive** | It can query Hive tables using **HiveQL** |
 
-🔑 **The really important part:** Spark SQL exposes a **DataFrame** (Python) / **Dataset** (Scala), which has **largely replaced RDDs** in modern Spark.
+🔑 **The important part:** Spark SQL gives you a **DataFrame** in Python, or a **Dataset** in Scala. These have **mostly replaced RDDs** in modern Spark.
 
-> **Why that matters to you:** modern Spark code works much like a **pandas DataFrame** or a **relational database table**. You issue SQL commands, and Spark figures out how to turn that into a **distributed query across the whole cluster.**
+> **Why this matters to you:** modern Spark code looks like a **pandas DataFrame** or a **database table**. You write SQL commands. Spark works out how to run them **across the whole cluster**.
 
 ### Spark Streaming
-> Real-time analytics using Spark Core's fast scheduling.
+> This does real time analytics, using the fast scheduling in Spark Core.
 
-**How it works:** data is ingested in **mini-batches**, and analytics run on them within the same application.
+**How it works:** the data comes in as **small batches**, called mini-batches. The same application then analyses them.
 
-🔑 **The big advantage: code written for batch analytics can be applied to those mini-batches** — the *same code* works for both batch and real-time.
+🔑 **The big benefit: code you wrote for batch jobs also works on these mini-batches.** The *same code* works for both batch and real time.
 
-**Ingests from:** **Twitter, Kafka, Flume, HDFS, ZeroMQ**, and **AWS Kinesis**.
+**It can read from:** **Twitter, Kafka, Flume, HDFS, ZeroMQ** and **AWS Kinesis**.
 
-**Structured Streaming — the mental model:**
+**Structured Streaming — an easy way to picture it:**
 
 ```
-   An ordinary Spark Dataset = a database table
-   A STREAMING Dataset       = a table that KEEPS GROWING
-                               as new data arrives in real time
+   A normal Spark Dataset  = a database table
+   A STREAMING Dataset     = a table that KEEPS GROWING
+                             as new data arrives
 
-   → query it with WINDOWS OF TIME
-     e.g. "the past hour of the stream", queried like a database
+   → you query it using TIME WINDOWS
+     for example "the last one hour of the stream"
 ```
 
-> **Structured Streaming models inbound streaming data as an *unbounded database table* you can query whenever you want.**
+> **Structured Streaming treats incoming stream data as a database table that never ends. You can query it whenever you want.**
 
-**Kinesis integration:** a Kinesis producer publishes to a **Kinesis Data Stream**, and the **KCL** (Kinesis Client Library) lets you build a **Spark Dataset on top of that stream** — then query it like any other Spark Dataset.
+**How Kinesis fits in:** a producer sends data to a **Kinesis Data Stream**. The **KCL (Kinesis Client Library)** lets you build a **Spark Dataset on top of that stream**. Then you query it like any other Spark Dataset.
 
 ### GraphX
-> A **distributed graph processing framework** on Spark.
+> It processes graphs across many machines.
 
-⚠️ **Not charts and graphs** (that's QuickSight). This is **computer-science graphs** — a **data structure** of nodes and edges, e.g. **people in a social network**.
+⚠️ **This is not about charts and graphs.** Charts are QuickSight. This is the **computer science meaning of graph**: a structure made of **points and the lines between them**. For example, **people in a social network**.
 
-Provides **ETL, exploratory analysis, and iterative graph computation** to build and transform graph structures at scale.
+It gives you **ETL, data exploration, and repeated graph calculations** so you can build and change graphs at a large scale.
 
 ---
 
 ## 3.5 ⭐ MLlib — the machine learning library
 
-**The most exam-relevant part of Spark for us.**
+**This is the most exam relevant part of Spark for us.**
 
-> **What makes MLlib special: every algorithm is implemented in a distributed, scalable way.**
+> **What makes MLlib special: every algorithm in it is built to run across many machines.**
 
-🔑 **The key insight:** many ML algorithms **don't naturally parallelise**. They have to be **reimagined** to spread the work across a cluster. MLlib has done that.
+🔑 **The main idea:** many machine learning algorithms **do not naturally split across machines**. Someone had to **redesign them** so the work could spread across a cluster. MLlib has done that.
 
-> **Compare:** run scikit-learn and your algorithm runs on **one machine**. Run MLlib and you can **train on massive datasets across an entire cluster.**
+> **Compare the two:** scikit-learn runs your algorithm on **one machine**. MLlib can **train on huge datasets across a whole cluster.**
 
-### What MLlib offers
+### What MLlib gives you
 
-| Category | Algorithms |
+| Type | Algorithms |
 |---|---|
-| **Classification** | **Logistic regression**, **Naïve Bayes** |
-| **Regression** | Supported across a cluster |
+| **Classification** | **Logistic regression**, **Naive Bayes** |
+| **Regression** | Works across a cluster |
 | **Trees** | **Decision trees** |
-| **Recommendation** | **Alternating Least Squares (ALS)** |
+| **Recommendations** | **Alternating Least Squares (ALS)** |
 | **Clustering** | **K-Means** |
-| **Topic modelling** | **LDA** — extract topics from documents, unsupervised |
-| **Dimensionality / stats** | Distributed **SVD**, **PCA**, and statistics functions |
-| **Workflow utilities** | **Pipelines**, **feature transformation**, **persistence** |
+| **Finding topics in text** | **LDA.** It pulls topics out of documents. No labels needed |
+| **Reducing dimensions and statistics** | **SVD**, **PCA**, and statistics functions, all across a cluster |
+| **Workflow tools** | **Pipelines**, **feature transformation**, **saving models** |
 
-> 📌 **Spark can be used inside SageMaker** — covered later in the course.
+> 📌 **You can use Spark inside SageMaker.** The course covers this later.
 
 ---
 
 ## 3.6 Zeppelin — the notebook
 
-> **A notebook for Spark** — run Spark code **interactively in a browser**.
+> **Zeppelin is a notebook for Spark.** You run Spark code **inside a web browser** and see the results straight away.
 
-| Capability | Detail |
+| What it does | Detail |
 |---|---|
-| Run Spark code interactively | In a notebook environment |
-| **Execute SQL queries** | Against your Spark data using **Spark SQL** |
-| **Visualise results** | Charts and graphs with **matplotlib**, **seaborn** |
+| Runs Spark code step by step | In a notebook |
+| **Runs SQL queries** | On your Spark data, using **Spark SQL** |
+| **Draws charts** | Using **matplotlib** and **seaborn** |
 
-> **Why it matters:** it makes Spark feel like a **data science tool**, letting you pre-process data in a format data scientists already know.
+> **Why it matters:** it makes Spark feel like a normal data science tool. Data scientists can prepare data in a format they already know.
 
-*(Related: **EMR Notebooks** from Part 1 are the Jupyter-style equivalent with AWS integrations.)*
+*(Related: **EMR Notebooks** from Part 1 do the same thing in a Jupyter style, with AWS services connected.)*
 
 ---
 ---
-
 # 4. Feature Engineering & the Curse of Dimensionality
 
-## 4.1 What is a "feature"?
+## 4.1 What is a feature?
 
-A **feature** = one **column / attribute** of your training data. The model learns from these.
+A **feature** is one **column** in your training data. The model learns from these columns.
 
-**Example — predicting how much money a person earns:**
+**Example. You want to guess how much money a person earns:**
 
-| Feature | Likely useful? |
+| Feature | Is it useful? |
 |---|---|
-| Age | ✅ yes — earnings usually rise with experience |
-| Years of education | ✅ yes |
-| Job title | ✅ yes |
-| Height | ❌ no — unrelated |
-| Car they drive | 🤔 maybe — but it's probably a *result* of income, not a cause |
-| Favourite colour | ❌ no — pure noise |
+| Age | ✅ Yes. People usually earn more as they get older |
+| Years of education | ✅ Yes |
+| Job title | ✅ Yes |
+| Height | ❌ No. It has nothing to do with money |
+| The car they drive | 🤔 Maybe. But the car is a *result* of the money, not a cause |
+| Favourite colour | ❌ No. It is just noise |
 
-> The target (what you predict) is the **label**. Everything else you feed in is a **feature**.
+> The thing you are trying to guess is called the **label**. Everything else you feed in is a **feature**.
 
 ## 4.2 What is feature engineering?
 
-> **Feature engineering = using what you know about the data to decide which features to keep, how to transform them, and what new features to create.**
+> **Feature engineering means using what you know about the data to decide which features to keep, how to change them, and what new features to build.**
 
-It's four jobs rolled into one:
+It is really four jobs in one:
 
 ```
    ┌──────────────────────────────────────────────────┐
-   │  1. SELECT   → keep features that actually help  │
-   │  2. TRANSFORM→ normalise / scale / encode        │
-   │  3. REPAIR   → handle missing data               │
-   │  4. CREATE   → derive new features (log, ratios, │
-   │                combine two columns into one)     │
+   │  1. SELECT    → keep only the features that help │
+   │  2. TRANSFORM → scale or encode them             │
+   │  3. REPAIR    → deal with missing values         │
+   │  4. CREATE    → build new features from old ones │
    └──────────────────────────────────────────────────┘
 ```
 
-**Concrete examples of each:**
+**An example of each one:**
 
 | Job | Example |
 |---|---|
-| **Select** | Drop `favourite_colour` — it has no relationship to salary |
-| **Transform** | Salary ranges 0–500,000 but age ranges 0–100. Scale both to 0–1 so the model doesn't think salary is "more important" just because the numbers are bigger |
-| **Transform (encode)** | `city = "Pune"` is text. A model needs numbers → one-hot encode it |
-| **Repair** | 30% of rows have no `income` value. Drop them? Fill with the average? Predict it? **Your choice directly changes model quality.** |
-| **Create (maths)** | Income is wildly skewed (most people earn ₹5L, a few earn ₹5Cr). Take the **log** → the trend becomes a neat straight line the model can learn |
-| **Create (combine)** | You have `height` and `weight` → combine into **BMI**. Two features become one, and the new one is more meaningful |
+| **Select** | Remove `favourite_colour`. It has no link to salary |
+| **Transform** | Salary goes from 0 to 500,000. Age goes from 0 to 100. Scale both to 0 to 1. Now the model will not treat salary as more important just because its numbers are bigger |
+| **Transform (encode)** | `city = "Pune"` is text. The model needs numbers, so turn it into numbers with one-hot encoding |
+| **Repair** | 30% of rows have no income value. Do you delete them? Fill them with the average? Predict them? **Your choice changes how good the model is.** |
+| **Create (maths)** | Income is very uneven. Most people earn 5 lakh, a few earn 5 crore. Take the **log** of it. Now the trend is a straight line, which the model can learn more easily |
+| **Create (combine)** | You have `height` and `weight`. Combine them into **BMI**. Two features become one, and the new one means more |
 
-### 🔑 The point the instructor really pushes
+### 🔑 The point the instructor repeats
 
-> **You cannot dump all your data into an algorithm and expect good results.**
+> **You cannot throw all your data into an algorithm and hope for a good result.**
 
-Feature engineering is **the art** of ML — it comes from **domain knowledge and experience**, not from following steps mechanically. That is exactly **why the exam tests it so heavily**: AWS is using it to separate people with real-world experience from people who only read the theory.
+Feature engineering is **the art** of machine learning. It comes from **knowing your subject and from experience**. It is not a list of steps you follow. This is **why the exam tests it so much**. AWS wants to find the people who have really done this work.
 
 ## 4.3 ⭐ The Curse of Dimensionality
 
-**This is the single most important idea in this lecture.**
+**This is the most important idea in the lecture.**
 
-> **The more features you have, the bigger the space the model must search — and the harder it becomes to find a good answer.**
+> **The more features you have, the bigger the space the model has to search. And a bigger space makes it harder to find a good answer.**
 
-### Build it up one dimension at a time
+### Add one dimension at a time
 
 ```
   1 feature (age)              →  a LINE
-     0 ──────────────── 100       a person is one point on it
+     0 ──────────────── 100       one person is one point on that line
 
   2 features (age, height)     →  a SQUARE
-     the person is a point somewhere in a flat area
+     the person is a point somewhere on a flat surface
 
   3 features (age, height, income) → a CUBE
-     the person is a point floating inside a volume
+     the person is a point floating inside a box
 
-  100 features                 →  a 100-dimensional space
-     ...which is unimaginably huge, and your few thousand
-     people are scattered like dust inside it
+  100 features                 →  a space with 100 directions
+     this space is enormous, and your few thousand people
+     are spread thinly inside it like dust
 ```
 
-### Why that is bad — two reasons
+### Why this is bad. Two reasons
 
-**① Sparse data**
+**① The data becomes sparse**
 
-Imagine 1,000 people.
+Imagine you have 1,000 people.
 
-| Dimensions | What it feels like |
+| Number of dimensions | What it is like |
 |---|---|
-| 1 (age only) | 1,000 people packed along one short line → **lots of neighbours, clear patterns** |
-| 3 | still reasonably crowded |
-| 100 | each person is **alone in an enormous empty space** — no two people are "near" each other any more |
+| 1 (age only) | 1,000 people packed along one short line. **Everyone has neighbours, so patterns are easy to see** |
+| 3 | Still fairly crowded |
+| 100 | Every person is **alone in a huge empty space.** Nobody is near anybody else |
 
-Patterns come from **similar examples sitting close together**. Spread them out over too many dimensions and that similarity disappears. The data becomes **sparse**, and the model can't find the signal.
+A model finds patterns by looking at **similar examples that sit close together**. If you spread them across too many dimensions, nothing is close to anything. The data becomes **sparse**, and the model cannot find the pattern.
 
-**② Performance / training cost**
+**② Training becomes slow and expensive**
 
-A neural network would need an input for **every single feature**, properly encoded. More features →
+A neural network needs one input for **every feature**. More features means:
 
-- **extremely wide** input layer
-- probably **extremely deep** too, to capture all the relationships
-- massively more compute, and much **harder to converge** on anything useful
+- A **very wide** input layer
+- Probably a **very deep** network too, to find all the connections
+- Much more computing power, and it becomes **much harder for the model to settle on an answer**
 
-> 💡 **Plain-English summary:** more features ≠ more accuracy. Beyond a point, more features make the model **worse**, not better.
+> 💡 **The short version:** more features does not mean more accuracy. After a point, more features make the model **worse**.
 
-## 4.4 How to actually reduce dimensions
+## 4.4 How to reduce the number of dimensions
 
-### Method 1 — Experience and experimentation (the honest answer)
+### Method 1 — Experience and testing
 
-The real-world loop:
+This is what people really do:
 
 ```
-   add/remove a feature  →  retrain  →  did the metric improve?
-          ↑                                      │
-          └────────── no → drop it ──────────────┘
+   add or remove a feature  →  train again  →  did the score get better?
+          ↑                                            │
+          └────────── no → remove it ──────────────────┘
 ```
 
-This relies on **domain knowledge and common sense**. It's not guessing randomly — it's informed trial and error.
+You use **knowledge of the subject and common sense**. It is not random guessing. It is testing with a reason behind it.
 
 ### Method 2 — PCA (Principal Component Analysis) ⭐
 
-> **Takes many features and squeezes them into fewer features, while preserving as much information as possible.**
+> **PCA takes many features and squeezes them into fewer features. It tries to keep as much information as possible.**
 
-**The catch worth remembering:**
+**The thing to remember:**
 
-> ⚠️ The features PCA produces are **artificial** — you **cannot label them**. They are mathematical combinations that capture the *essence* of the originals.
+> ⚠️ The features PCA gives you are **made up by the maths**. You **cannot give them names**. They are combinations that hold the *meaning* of the original features.
 
-**Example:** feed PCA `height`, `weight`, `shoe_size`, `arm_length`. It might return **one** component that effectively means "overall body size" — but PCA won't tell you that. It just calls it `PC1`.
+**Example.** You give PCA `height`, `weight`, `shoe_size` and `arm_length`. It might give back **one** feature that really means "how big this person is". But PCA will not tell you that. It just calls it `PC1`.
 
 | Property | PCA |
 |---|---|
-| Type | 🔑 **Unsupervised** — no labels, no training needed |
-| Does | Reduces many dimensions → few |
-| Output | **Unlabellable, artificial** components |
-| Cost | Needs **computational power** on large feature sets |
-| Covered | In detail in the modelling section |
+| Type | 🔑 **Unsupervised.** No labels needed, no training needed |
+| What it does | Turns many dimensions into few |
+| Output | **Made-up features you cannot name** |
+| Cost | It needs **computing power** when you have many features |
+| Covered | In detail later, in the modelling section |
 
 ### Method 3 — K-Means clustering
 
-Also a way to boil data down, and also **unsupervised**.
+This is another way to reduce the data, and it is also **unsupervised**.
 
 | | PCA | K-Means |
 |---|---|---|
-| Purpose | Compress many features into fewer | Group similar data points into **K clusters** |
-| Supervised? | ❌ No | ❌ No |
-| Output | Artificial components | A **cluster ID** per data point |
+| Purpose | Squeeze many features into fewer | Put similar data points into **K groups** |
+| Needs labels? | ❌ No | ❌ No |
+| Output | Made-up features | A **group number** for each data point |
 
-🔑 **Why "unsupervised" matters:** you don't need labelled data. Just throw your features in and it produces a smaller set of dimensions for you.
+🔑 **Why "unsupervised" is important:** you do not need labelled data. You just give it your features, and it gives back a smaller set of dimensions.
 
-## 4.5 Where this fits in the exam
+## 4.5 How this appears in the exam
 
 ```
-  Question says...                          →  Answer direction
+  If the question says...                   →  Think of
   ───────────────────────────────────────────────────────────────
-  "too many features / high dimensionality" →  PCA
-  "reduce dimensions without labels"        →  PCA or K-Means (unsupervised)
-  "model performs badly, data is sparse"    →  curse of dimensionality → reduce features
-  "numeric ranges differ wildly"            →  normalise / scale
-  "text or category column"                 →  encode (one-hot)
-  "rows have missing values"                →  imputation strategy
-  "skewed numeric distribution"             →  log transform
+  "too many features"                       →  PCA
+  "reduce dimensions, no labels"            →  PCA or K-Means (both unsupervised)
+  "model is bad, the data is sparse"        →  curse of dimensionality, remove features
+  "the number ranges are very different"    →  scale or normalise
+  "a text or category column"               →  encode it (one-hot)
+  "some rows have missing values"           →  pick an imputation method
+  "the numbers are very uneven"             →  log transform
 ```
 
 ---
@@ -746,98 +747,98 @@ Also a way to boil data down, and also **unsupervised**.
 
 # 5. TF-IDF and N-grams
 
-**Context:** this is the theory behind the lab — preparing text data at scale with **Apache Spark on EMR**, to build a tiny search engine over Wikipedia.
+**Why this matters here:** this is the theory behind the lab. The lab prepares text data with **Apache Spark on EMR** and builds a small search engine over Wikipedia.
 
-## 5.1 What problem is TF-IDF solving?
+## 5.1 What problem does TF-IDF solve?
 
-> **Given a search word, which document is the most relevant?**
+> **Someone searches for a word. Which document is the best match?**
 
-**TF-IDF = Term Frequency × Inverse Document Frequency.** It scores **how special a word is to one particular document**.
+**TF-IDF means Term Frequency times Inverse Document Frequency.** It gives a score that says **how special a word is to one document**.
 
 ## 5.2 The two halves
 
 ### TF — Term Frequency
-> **How often a word appears *inside one document*.**
+> **How many times a word appears *inside one document*.**
 
-If a document says "machine learning" 40 times, that document is **probably about machine learning**. High TF = important to *this* document.
+If a document says "machine learning" 40 times, that document is **probably about machine learning**. A high TF means the word is important **to this document**.
 
 ### DF — Document Frequency
-> **How often that word appears *across the whole corpus*** (all of Wikipedia, every indexed web page, etc.).
+> **How many documents contain that word**, across all your documents. For example all of Wikipedia.
 
-High DF = a **boring, common word**. Words like **"the", "a", "and"** appear in *every* document, so they tell you nothing about any single one.
+A high DF means the word is **common and boring**. Words like **"the", "a" and "and"** appear in *every* document. So they tell you nothing about any single one.
 
-### Put them together
+### Put the two together
 
 ```
-                      Term Frequency          (does this doc use the word a lot?)
-   relevance  =  ──────────────────────
+                      Term Frequency          (does this document use the word a lot?)
+   score  =  ──────────────────────
                    Document Frequency         (but is the word common everywhere?)
 ```
 
-🔑 **Why it's called "inverse":** dividing by DF is mathematically the same as **multiplying by 1/DF** — the *inverse* of document frequency. Same maths, different name.
+🔑 **Why we call it "inverse":** dividing by DF is the same as **multiplying by 1/DF**. One divided by something is called its *inverse*. It is the same maths, just a different name.
 
-**Worked intuition:**
+**An example to make it clear:**
 
-| Word in a doc about ML | TF | DF | TF-IDF | Verdict |
+| Word in a document about ML | TF | DF | TF-IDF | Result |
 |---|---|---|---|---|
-| "the" | very high | **very high** (every doc) | **low** | useless |
-| "machine" | high | medium | **high** | ⭐ relevant |
-| "learning" | high | medium | **high** | ⭐ relevant |
-| "aardvark" | 1 | very low | low-ish | rare but not central |
+| "the" | very high | **very high** (in every document) | **low** | useless |
+| "machine" | high | medium | **high** | ⭐ useful |
+| "learning" | high | medium | **high** | ⭐ useful |
+| "aardvark" | 1 | very low | fairly low | rare, but not the main topic |
 
 ## 5.3 ⚠️ The log detail
 
-> In practice we use the **log of the inverse document frequency**, not the raw value.
+> In real use we take the **log of the inverse document frequency**, not the plain value.
 
-**Why:** real word frequencies are distributed **exponentially** — a handful of words are wildly common and a long tail is rare. Taking the log **flattens that out**, giving a better weighting.
+**Why:** in real text, a few words are extremely common and a very long list of words are rare. This kind of spread is called **exponential**. Taking the log **evens it out**, which gives better scores.
 
-> 📌 Remember the pairing: **word frequencies are exponential → so take the log.** (Same reasoning as the log transform in Part 4.)
+> 📌 Remember the pair: **word counts are exponential, so take the log.** This is the same reason as the log transform in Part 4.
 
-## 5.4 Limitations of TF-IDF
+## 5.4 Where TF-IDF is weak
 
-| Limitation | What it means |
+| Weakness | What it means |
 |---|---|
-| 🔑 **Bag of words** | A document is treated as just a **pile of words**. Word **order and relationships are ignored** — "dog bites man" and "man bites dog" look identical |
-| **Synonyms** | "car" and "automobile" are counted as totally unrelated words |
-| **Tenses** | "run", "ran", "running" → three different terms |
-| **Abbreviations / misspellings** | "ML" vs "machine learning"; "recieve" vs "receive" |
-| **Capitalisation** | Fixed easily — **lowercase everything** (what the lab does) |
-| **Scale** | Mapping every term × every document into numbers is **genuinely hard** → 🔑 **this is why we use Spark** |
+| 🔑 **Bag of words** | A document is treated as just a **pile of words**. The **order of the words is ignored.** "dog bites man" and "man bites dog" look the same |
+| **Synonyms** | "car" and "automobile" are treated as two unrelated words |
+| **Word forms** | "run", "ran" and "running" become three different terms |
+| **Short forms and spelling mistakes** | "ML" and "machine learning". "recieve" and "receive" |
+| **Capital letters** | Easy to fix. Just **make everything lowercase**, which is what the lab does |
+| **Size** | Mapping every word against every document is **a lot of work**. 🔑 **This is why we use Spark** |
 
-## 5.5 ⭐ N-grams — the fix for "bag of words"
+## 5.5 ⭐ N-grams — the fix for bag of words
 
-Instead of only single words, also treat **groups of adjacent words** as terms.
+Instead of using single words only, you also treat **groups of words that sit next to each other** as terms.
 
 **Sentence: `I love certification exams`**
 
-| N-gram type | Terms produced |
+| Type | Terms you get |
 |---|---|
 | **Unigrams** (1 word) | `I` · `love` · `certification` · `exams` |
 | **Bigrams** (2 words) | `I love` · `love certification` · `certification exams` |
 | **Trigrams** (3 words) | `I love certification` · `love certification exams` |
 
-> 🔑 An n-gram is every **sliding window** of N adjacent words. A sentence of *W* words gives **W − N + 1** n-grams.
+> 🔑 An n-gram is every group of N words sitting next to each other. You slide a window along the sentence. A sentence with *W* words gives you **W − N + 1** n-grams.
 
-**Why bother:** "machine learning" as a **bigram** means something completely different from "machine" and "learning" as two separate unigrams. N-grams claw back some of the word-order information that bag-of-words threw away.
+**Why do this:** "machine learning" as one **bigram** means something very different from "machine" and "learning" as two separate words. N-grams bring back some of the word order that bag of words threw away.
 
-## 5.6 ⭐ The TF-IDF matrix — AWS tests this exact example
+## 5.6 ⭐ The TF-IDF matrix. AWS tests this exact example
 
-The instructor flags this: **AWS's own sample questions dig into this matrix.** Know how to compute its shape.
+The instructor says this clearly: **AWS sample questions go deep into this matrix.** You should know how to work out its size.
 
-**Corpus = 2 documents:**
-- Doc 1: `I love certification exams`
-- Doc 2: `I love puppies`
+**We have 2 documents:**
+- Document 1: `I love certification exams`
+- Document 2: `I love puppies`
 
-**Build the term list (unigrams + bigrams), de-duplicated:**
+**Build the list of terms. Use unigrams and bigrams. Remove duplicates:**
 
 ```
-  UNIGRAMS (unique across BOTH docs)
+  UNIGRAMS (unique across BOTH documents)
     I · love · certification · exams · puppies          → 5
-       ↑ "I" and "love" appear in both docs but are
-         counted ONCE — terms are DEDUPLICATED
+       ↑ "I" and "love" are in both documents, but
+         we count them ONCE. Duplicates are removed
 
-  BIGRAMS (unique across BOTH docs)
-    "I love"  ← shared by both docs, still counted once
+  BIGRAMS (unique across BOTH documents)
+    "I love"  ← in both documents, still counted once
     "love certification"
     "certification exams"
     "love puppies"                                      → 4
@@ -853,66 +854,65 @@ The instructor flags this: **AWS's own sample questions dig into this matrix.** 
 | **Doc 2** | … | … | 0 | 0 | … | … | 0 | 0 | … |
 
 ```
-   ROWS    = documents   → 2
-   COLUMNS = unique terms→ 9
+   ROWS    = documents    → 2
+   COLUMNS = unique terms → 9
    ───────────────────────────
-   MATRIX DIMENSIONS = 2 × 9
+   MATRIX SIZE = 2 × 9
 ```
 
-> 🚨 **The trap:** people forget to **deduplicate** shared terms, or forget that **bigrams count as terms too**. Both mistakes give the wrong dimensions.
+> 🚨 **The trap:** people forget to **remove duplicate terms**, or they forget that **bigrams are terms too**. Either mistake gives the wrong size.
 
-**The method to memorise:**
+**The method to remember:**
 
 ```
-  1. List every unigram in the whole corpus → remove duplicates
-  2. List every bigram  in the whole corpus → remove duplicates
+  1. List every unigram in all documents → remove duplicates
+  2. List every bigram in all documents  → remove duplicates
   3. Columns = total unique terms
   4. Rows    = number of documents
 ```
 
-TF-IDF's job is then to **fill in every cell** with a score for that term in that document.
+TF-IDF then **fills in every box** with a score for that term in that document.
 
 ## 5.7 Building a search engine with it
 
-The simplest possible search algorithm:
+The simplest search you can build:
 
 ```
-   OFFLINE (the expensive part)
-   ① Compute TF-IDF for every term in every document, ahead of time
-      └─ this is the PREPROCESSING, and it's why we need Spark on EMR
+   BEFORE ANYONE SEARCHES (the slow part)
+   ① Work out the TF-IDF score for every term in every document
+      └─ this is the PREPARATION work, and it is why we need Spark on EMR
 
-   AT SEARCH TIME (cheap)
-   ② User types a search term
-   ③ Sort documents by their TF-IDF score for that term
+   WHEN SOMEONE SEARCHES (the fast part)
+   ② The user types a word
+   ③ Sort the documents by their TF-IDF score for that word
    ④ Show the top results
 ```
 
-> 🔑 **The point of the lab:** the heavy work is **preprocessing at scale**, which is exactly what this section of the course is about. Spark/MLlib on EMR distributes that work across a cluster — a single machine can't tokenise and score all of Wikipedia.
+> 🔑 **The point of the lab:** the heavy work is **preparing the data at a large scale**. That is what this whole section is about. Spark and MLlib on EMR spread that work across a cluster. One machine cannot process all of Wikipedia.
 
 ---
 ---
-
 # 6. Lab — TF-IDF on EMR Studio with PySpark
 
-**Goal:** build a tiny Wikipedia search engine using TF-IDF, running on Spark via EMR Studio.
+**The goal:** build a small Wikipedia search engine using TF-IDF. It runs on Spark through EMR Studio.
 
-> 📌 **The instructor says it directly: the exam does not ask you to write code.** So the notes below focus on the **architecture, the workflow, and the cleanup** — not the PySpark syntax.
+> 📌 **The instructor says it clearly: the exam does not ask you to write code.** So these notes cover the **setup, the steps and the cleanup**, not the PySpark code itself.
 
-## 6.1 ⭐ The EMR Studio hierarchy
+## 6.1 ⭐ The EMR Studio layers
 
-This is the part worth memorising. Four layers, nested:
+This is the part worth remembering. There are three layers, one inside the other.
 
 ```
    ┌─────────────────────────────────────────────────┐
-   │  EMR STUDIO                                     │  ← the shared IDE for your team
-   │   (collaboration, multiple people)              │     has COLLABORATION features
+   │  EMR STUDIO                                     │  ← the shared workspace for a team
+   │   (several people can work together)            │
    │                                                 │
    │   ┌─────────────────────────────────────────┐   │
    │   │  WORKSPACE                              │   │  ← the new name for "the notebook"
-   │   │   (the Jupyter environment)             │   │     the env your notebook runs in
+   │   │   (where Jupyter runs)                  │   │
    │   │                                         │   │
    │   │   ┌─────────────────────────────────┐   │   │
-   │   │   │  EMR SERVERLESS APPLICATION     │   │   │  ← actually RUNS the Spark code
+   │   │   │  EMR SERVERLESS APPLICATION     │   │   │  ← this RUNS the Spark code
    │   │   │   (or your own EC2 cluster)     │   │   │
    │   │   └─────────────────────────────────┘   │   │
    │   └─────────────────────────────────────────┘   │
@@ -921,353 +921,353 @@ This is the part worth memorising. Four layers, nested:
 
 | Layer | What it is |
 |---|---|
-| **EMR Studio** | The top-level **shared IDE**. Designed for **teams** — so in the real world you name it after the work group, not the task |
-| **Workspace** | 🔑 **The modern name for the EMR Notebook.** The environment the Jupyter notebook lives in |
-| **EMR Serverless application** | The **compute** that actually executes the Spark job (from Part 2) |
+| **EMR Studio** | The top layer. It is a **shared workspace** made for **teams**. In real work you name it after your team, not after one task |
+| **Workspace** | 🔑 **This is the new name for the EMR Notebook.** It is where the Jupyter notebook lives |
+| **EMR Serverless application** | The **computing power** that actually runs the Spark job. This is from Part 2 |
 
-> 💡 **Why this is a big deal:** it *used to* require opening an **SSH tunnel** to reach a notebook running on an EMR cluster node. Now Studio handles it, and the compute can be **serverless** — no cluster to provision at all.
+> 💡 **Why this is useful:** before, you had to open an **SSH tunnel** to reach a notebook running on a cluster machine. Now Studio does it for you. And the computing can be **serverless**, so there is no cluster to build.
 
-## 6.2 🚨 Do not run this as the root account
+## 6.2 🚨 Do not use the root account
 
-> **Use an IAM user, not the root user.**
+> **Use an IAM user. Do not use the root user.**
 
-**Why:** EMR Studio must **automatically attach IAM permissions** to your user so the serverless application can run. **It cannot do that for the root user.**
+**Why:** EMR Studio needs to **add IAM permissions to your user** so the serverless application can run. **It cannot do this for the root user.**
 
-**Symptom if you ignore it:** permission errors, or the notebook "runs" and silently does nothing.
+**What happens if you ignore this:** you get permission errors, or the notebook looks like it is running but nothing happens.
 
-> 📌 This is also just general AWS best practice — and it matches your own account rules: never do hands-on work as root.
+> 📌 This is also normal AWS good practice. It matches your own account rule: never do hands-on work as root.
 
-## 6.3 Setup choices in the lab
+## 6.3 The setup choices in the lab
 
 | Setting | Choice | Why |
 |---|---|---|
-| Studio type | **Interactive workload** (the quickstart default) | We want an interactive PySpark notebook |
-| Compute | **EMR Serverless application** | No cluster to set up ourselves |
-| S3 bucket | **Let it create one** | Saves IAM work |
-| Service role | **Let it create one** | Same |
-| Kernel | **PySpark** | Needed for Spark — plain Python won't do |
+| Studio type | **Interactive workload** (the default) | We want a notebook we can type into |
+| Computing | **EMR Serverless application** | No cluster to set up |
+| S3 bucket | **Let AWS create one** | Saves IAM work |
+| Service role | **Let AWS create one** | Same reason |
+| Kernel | **PySpark** | Needed for Spark. Plain Python will not work |
 
-**The "Custom" option exists** if you need finer control: specific IAM permissions, specific S3 buckets, or **your own EC2-based EMR cluster** instead of serverless. **Not needed for the exam.**
+**There is also a "Custom" option.** It gives you more control: exact IAM permissions, exact S3 buckets, or **your own EC2 based EMR cluster** instead of serverless. **You do not need it for the exam.**
 
-### The S3 access shortcut used in the lab
-Because no custom config was made, the notebook only has permission for the **bucket Studio auto-created** (found under **Workspace Storage**). So the data file is uploaded *there*.
+### The S3 shortcut used in the lab
+The lab did not use the custom setup. So the notebook can only reach the **bucket that Studio created by itself**. You find it under **Workspace Storage**. That is where the data file is uploaded.
 
-> **To use a different bucket you'd need:** VPC network access to reach S3, **plus** IAM permissions on that bucket. 🔑 That pairing — **network path + IAM permission** — is a recurring exam theme.
+> **To use a different bucket you need two things:** a network path from the VPC to S3, **and** IAM permissions on that bucket. 🔑 This pair, **network path plus IAM permission**, comes up again and again in the exam.
 
-## 6.4 ⭐ The actual data-preparation workflow
+## 6.4 ⭐ The data preparation steps
 
-This is the real content of the lecture — the preprocessing steps.
+This is the real content of the lecture.
 
 ```
-   ① LOAD        raw TSV from S3 → Spark DataFrame
-                 problem: no column names
+   ① LOAD        read the TSV file from S3 into a Spark DataFrame
+                 problem: there are no column names
                         │
-   ② NAME        reload with schema: id, title, time, document
+   ② NAME        load it again with names: id, title, time, document
       COLUMNS            │
-   ③ EXPLORE     count null documents  →  found 1  (a corrupt record)
-      (EDA)              │
-   ④ CLEAN       filter isNotNull  →  re-count  →  0 ✅
+   ③ EXPLORE     count the empty documents  →  found 1  (a broken row)
                         │
-   ⑤ TOKENIZE    split each article into individual words
+   ④ CLEAN       keep only rows that are not empty → count again → 0 ✅
                         │
-   ⑥ HASHING TF  map each unique word → a unique NUMBER
-                 and count occurrences  =  TERM FREQUENCY
+   ⑤ TOKENIZE    split each article into separate words
+                        │
+   ⑥ HASHING TF  give every unique word a NUMBER
+                 and count how often it appears  =  TERM FREQUENCY
                         │
    ⑦ IDF         apply inverse document frequency
-                 → final "features" column = TF-IDF scores
+                 → the final "features" column holds the TF-IDF scores
                         │
-   ⑧ SEARCH      hash the query word → pull its score per doc → sort
+   ⑧ SEARCH      turn the search word into its number, get its score
+                 in each document, then sort
 ```
 
-### Why tokenizing and hashing are needed at all
+### Why we need to tokenize and hash
 
-> 🔑 **The TF-IDF model requires numbers, not words.**
+> 🔑 **The TF-IDF model needs numbers, not words.**
 
-So every unique word must be **mapped to a unique number**. That's the job of:
+So every unique word must get its own number. Three tools do this:
 
 | Spark MLlib tool | What it does |
 |---|---|
-| **Tokenizer** | Splits the article text into a **list of individual words** |
-| **HashingTF** | Maps each unique word to a **numeric hash**, and counts occurrences → gives you **TF** |
-| **IDF** | Takes those raw TF features and produces the final **TF-IDF scores** |
+| **Tokenizer** | Splits the article text into a **list of separate words** |
+| **HashingTF** | Gives each unique word a **number**, and counts how often it appears. This gives you **TF** |
+| **IDF** | Takes those TF values and produces the final **TF-IDF scores** |
 
-> 📌 **HashingTF gets you only halfway** — it produces **term frequency** alone. You still need the **IDF** step to finish the job.
+> 📌 **HashingTF only does half the job.** It gives you **term frequency** only. You still need the **IDF** step to finish.
 
-The result is stored as a **sparse vector** — most documents contain only a tiny fraction of all the words in the corpus, so nearly every value is zero. Storing only the non-zeros is what makes this feasible.
+The result is kept as a **sparse vector**. Most documents use only a small number of all the words that exist. So almost every value is zero. Storing only the non-zero values is what makes this possible.
 
-### Handling the one null document
-There was **1 null document**, and it was a **corrupt record**. The decision: **drop it**.
+### The one empty document
+There was **1 empty document**, and it was a **broken row**. The decision was to **delete it**.
 
-> 💡 **The reasoning matters more than the action.** Missing data is a real feature-engineering decision (Part 4). Here, **one bad row out of many** → dropping it is clearly safe. If it had been 30% of the data, dropping would have been the wrong answer.
+> 💡 **The reason matters more than the action.** Missing data is a real decision (Part 4). Here it was **one bad row out of many**, so deleting it is safe. If 30% of the data had been missing, deleting would have been the wrong choice.
 
-## 6.5 Searching — why it needs an extra step
+## 6.5 Why searching needs an extra step
 
-You cannot just search for the word `"Gettysburg"`, because the model works in numbers.
+You cannot just search for the word `"Gettysburg"`, because the model only knows numbers.
 
 ```
    "Gettysburg"
         │  run it through the SAME HashingTF model
         ▼
-     116,775        ← the hash value representing that term
+     116,775        ← the number that stands for that word
         │
         ▼
-   extract the TF-IDF score at that hash for every document
+   get the TF-IDF score at that number for every document
         │
         ▼
-   ORDER BY score DESC
+   sort from highest score to lowest
 ```
 
-> 🔑 **The key idea: you must transform the query with the *same* model used on the training data.** Use a different hashing model and the numbers mean nothing.
+> 🔑 **The key idea: you must convert the search word using the *same* model you used on the data.** If you use a different model, the numbers mean nothing.
 
 **Results for "Gettysburg":**
 
-| Rank | Article | Sensible? |
+| Rank | Article | Does it make sense? |
 |---|---|---|
-| 1 | Abraham Lincoln | ✅ (Gettysburg Address) |
-| 2 | Abner Doubleday | ✅ (Civil War figure) |
-| 3 | American Civil War | ✅ |
-| 4 | Austin, Texas | 🤔 borderline |
-| 5 | Assyria | ❌ noise |
+| 1 | Abraham Lincoln | ✅ Yes. He gave the Gettysburg Address |
+| 2 | Abner Doubleday | ✅ Yes. A Civil War figure |
+| 3 | American Civil War | ✅ Yes |
+| 4 | Austin, Texas | 🤔 Not really |
+| 5 | Assyria | ❌ No. This is noise |
 
-> **Honest takeaway:** the top results are genuinely good, and quality degrades down the list. That's normal for a bag-of-words method with no synonym/context handling (Part 5's limitations, showing up in practice).
+> **The honest result:** the top answers are good, and the quality drops as you go down the list. That is normal for a bag of words method with no handling of synonyms or context. These are the Part 5 weaknesses showing up in real life.
 
-## 6.6 🚨 Cleanup — delete in this order
+## 6.6 🚨 Cleanup. Delete in this order
 
-**Nested resources must be deleted innermost-first.** You cannot delete a parent while its child is still alive, and you cannot delete an application until it's **stopped**.
+**Delete from the inside out.** You cannot delete a parent while the thing inside it still exists. And you cannot delete an application until you have **stopped** it.
 
 ```
-   ① EMR Serverless application  →  STOP it, wait, then DELETE
+   ① EMR Serverless application  →  STOP it, wait, then DELETE it
    ② Workspace                   →  delete
    ③ EMR Studio                  →  delete
-   ④ (optional) leftover S3 objects + the IAM role — negligible cost
+   ④ (optional) leftover S3 files and the IAM role. They cost almost nothing
 ```
 
 | Step | Where to find it |
 |---|---|
-| Serverless app | EMR → **Manage Applications** |
+| Serverless application | EMR → **Manage Applications** |
 | Workspace | EMR Studio → **Workspaces** |
 | Studio | EMR → **Studios** |
 
-> ⚠️ **Why this matters for you personally:** idle EMR Serverless applications and Studio resources **keep billing**. This is the same trap as Part 2 — *stopping is not deleting*. The instructor warns that SageMaker Studio can run up a **$1,000 monthly bill** if forgotten.
+> ⚠️ **Why this matters to you:** idle EMR Serverless applications and Studio resources **keep charging you**. This is the same trap as Part 2. **Stopping is not the same as deleting.** The instructor warns that a forgotten SageMaker Studio can reach a **$1,000 monthly bill**.
 
 ## 6.7 Honest notes from the lab
 
-- Spinning up the serverless application is **flaky** — sometimes it reports "running" but produces no output. **Retry** until you get a working instance.
-- A **single xlarge instance is borderline** for this workload, so jobs occasionally fail. Retry.
-- **Restarting the kernel** has the useful side effect of forcing the serverless application to finish spinning up.
+- Starting the serverless application is **unreliable**. Sometimes it says "running" but gives no output. **Try again** until you get one that works.
+- **One xlarge machine is only just enough** for this job, so it sometimes fails. Try again.
+- **Restarting the kernel** has a useful side effect. It forces the serverless application to finish starting.
 
 ---
 ---
 
 # 7. Imputing Missing Data
 
-> **Imputation = filling in missing values.**
+> **Imputation means filling in missing values.**
 
-In the real world **almost every dataset has gaps**. How you fill them directly changes model quality — this is a core feature-engineering decision (Part 4).
+In real life **almost every dataset has gaps**. How you fill them changes how good your model is. This is an important feature engineering decision (Part 4).
 
-## 7.1 ⭐ The ranking — read this first
+## 7.1 ⭐ The ranking. Read this first
 
-This lecture is really **one ranked list**. If you remember nothing else, remember the order:
+This whole lecture is really **one ordered list**. If you remember only one thing, remember this order:
 
 ```
    WORST  ┌────────────────────────────────────────────┐
-          │  Drop the rows                             │  quick & dirty
-          │  Mean / median replacement                 │  fast, naive
-          │  Copy a similar field                      │  simple, sometimes sensible
-          │  KNN           (numerical data)            │  uses relationships ✅
-          │  Regression                                │  uses relationships ✅
-          │  Deep learning (categorical data)          │  best results, most effort
-          │  MICE                                      │  ⭐ state of the art
-          │  GET MORE REAL DATA                        │  🏆 genuinely the best
+          │  Delete the rows                           │  fast but careless
+          │  Mean or median replacement                │  fast, but simple-minded
+          │  Copy a similar column                     │  easy, sometimes sensible
+          │  KNN           (for numbers)               │  uses other columns ✅
+          │  Regression                                │  uses other columns ✅
+          │  Deep learning (for categories)            │  best results, most work
+          │  MICE                                      │  ⭐ the most advanced
+          │  GET MORE REAL DATA                        │  🏆 truly the best
    BEST   └────────────────────────────────────────────┘
 ```
 
-> 🚨 **The exam heuristic the instructor spells out:** if a question asks for the **best** way to impute missing data, the answer is **almost never "mean replacement"** and **almost never "drop the rows"**. Those two are the tempting-but-wrong options.
+> 🚨 **The exam tip the instructor gives you:** if a question asks for the **best** way to fill missing data, the answer is **almost never "mean replacement"** and **almost never "delete the rows"**. Those two options look easy, and that is why they are there.
 
 ---
 
 ## 7.2 Mean replacement
 
-> **Replace each missing value with the mean of that *column*.**
+> **Replace each missing value with the average of that *column*.**
 
 ```
-   age column:  25, 32, ??, 41, 28        mean of the others = 31.5
+   age column:  25, 32, ??, 41, 28        average of the others = 31.5
                         ↓
                 25, 32, 31.5, 41, 28
 ```
 
-### 🔑 Column, not row
-Take the mean of **all other observations of that same feature**. Averaging the *other features in that row* would be meaningless — you can't average someone's age with their income.
+### 🔑 Use the column, not the row
+Take the average of **all the other values in the same column**. Averaging the *other columns in that row* would mean nothing. You cannot average someone's age with their income.
 
-### ✅ Advantages
-| Advantage | Why |
+### ✅ Good points
+| Good point | Why |
 |---|---|
-| **Fast and easy** | Essentially one line of code |
-| **Doesn't change the overall mean** | You're inserting the mean, so the column mean stays the same |
-| **Doesn't change the sample size** | No rows are lost |
+| **Fast and easy** | It is basically one line of code |
+| **The overall average does not change** | You are adding the average, so the column average stays the same |
+| **You do not lose any rows** | The number of rows stays the same |
 
-### ⚠️ Use **median** when there are outliers
+### ⚠️ Use the **median** when there are outliers
 
-> **Outliers skew the mean. The median is far less sensitive to them.**
+> **Outliers pull the average far away from normal. The median is much less affected by them.**
 
-**Example:** a dataset of people with an `income` column. Some people don't report income because they consider it sensitive. If a few **billionaires** are in the data, the **mean income is dragged wildly high** — so every missing value gets filled with an absurd number.
+**Example:** you have a table of people with an `income` column. Some people do not share their income, because they feel it is private. If a few **billionaires** are in the data, the **average income becomes very high**. Then every missing value gets filled with a silly number.
 
-| | Sensitive to outliers? | Use when |
+| | Affected by outliers? | Use it when |
 |---|---|---|
-| **Mean** | ✅ Yes, very | Data is roughly symmetric |
-| **Median** | ❌ Much less | 🔑 **Data has outliers / is skewed** |
+| **Mean** | ✅ Yes, a lot | The data is fairly even |
+| **Median** | ❌ Much less | 🔑 **The data has outliers** |
 
-### ❌ Why it's still a weak method
+### ❌ Why it is still a weak method
 
-**Problem 1 — it ignores correlations between features.**
+**Problem 1. It ignores the links between columns.**
 
-> It works **only at the column level**, so any relationship between features is completely missed.
+> It only looks at **one column at a time**. Any relationship between columns is lost.
 
-**The example to remember:** there is obviously a relationship between **age** and **income**. Mean replacement doesn't know that. So it will happily tell you that a **10-year-old earns $50,000 a year**, because that's the column average.
+**The example to remember:** **age** and **income** are clearly linked. Mean replacement does not know this. So it will say a **10 year old earns $50,000 a year**, because that is the column average.
 
-**Problem 2 — it doesn't work on categorical features.**
+**Problem 2. It does not work on category columns.**
 
-You can't take the mean of `city` or `job_title`.
+You cannot take the average of `city` or `job_title`.
 
-> 📌 **The closest equivalent for categories: use the most frequent value (the mode).** Same spirit as mean replacement, but not the same thing — and just as naive.
+> 📌 **For categories, use the most common value instead.** This is called the **mode**. It is the same kind of idea, and it is just as simple-minded.
 
 ---
 
-## 7.3 Dropping the rows
+## 7.3 Deleting the rows
 
-> **The quickest and easiest option — and almost never the best one.**
+> **This is the fastest and easiest option. It is almost never the best one.**
 
-### When it's acceptable
+### When it is acceptable
 - You have **plenty of data**
-- **Few rows** are affected (the single corrupt record in the Part 6 lab is a perfect example)
-- You're **experimenting quickly**, not building production
+- Only **a few rows** are affected. The one broken row in the Part 6 lab is a good example
+- You are **testing quickly**, not building something real
 
-### 🚨 The real danger — bias
+### 🚨 The real danger: bias
 
-> **Does the missingness itself correlate with something?**
+> **Ask yourself: is there a pattern in which rows are missing?**
 
-**The example to remember:** people with **very high or very low incomes** are **more likely to refuse to report it**. So dropping all rows with missing income **systematically removes the rich and the poor** from your dataset. The model is then trained only on middle incomes — and will be badly wrong at the extremes.
+**The example to remember:** people with **very high or very low incomes** are **more likely to hide it**. So if you delete every row with a missing income, you **remove the rich people and the poor people** from your data. The model then only learns about middle incomes, and it will be very wrong at both ends.
 
 ```
-   Original data:   poor ░░░  middle ████████  rich ░░░
-   After dropping:         middle ████████
-                    ↑ entire groups silently deleted ↑
+   Original data:  poor ░░░  middle ████████  rich ░░░
+   After deleting:           middle ████████
+                   ↑ whole groups quietly disappeared ↑
 ```
 
-> 🔑 **The test to apply: is the missing data random, or is there a pattern to who is missing?** If there's a pattern, dropping **biases your dataset**.
+> 🔑 **The test to use: is the missing data random, or is there a pattern?** If there is a pattern, deleting **makes your data biased**.
 
-> 💡 **Practical verdict:** fine for quick experimentation, **don't leave it in production**.
+> 💡 **In practice:** fine for quick testing. **Do not leave it in a real system.**
 
 ---
 
-## 7.4 Substitute a similar field
+## 7.4 Copy a similar column
 
-A simple middle-ground option.
+A simple middle option.
 
-**Example:** a dataset of **movie reviews** with two columns — a **short review summary** and a **full text review**. If the full text is blank, **copy the summary into it**.
+**Example:** you have **movie reviews** with two columns. One is a **short summary** and one is the **full review text**. If the full text is empty, **copy the summary into it**.
 
-> **Almost anything is better than dropping data**, and this costs nearly nothing.
+> **Almost anything is better than deleting data**, and this costs you nothing.
 
 ---
 
-## 7.5 ⭐ Use machine learning to impute (the production answer)
+## 7.5 ⭐ Use machine learning to fill the gaps
 
-> **A slightly meta idea: build a model whose job is to predict the missing values for your other model.**
+> **The idea is slightly strange: you build a model whose only job is to guess the missing values for your main model.**
 
 ### KNN — K Nearest Neighbours
 
-> **Find the K most *similar* rows, and average their value for the missing feature.**
+> **Find the K most *similar* rows, and take the average of their values.**
 
 ```
-   Row with missing income
+   A row with a missing income
             │
-            │ measure distance to every other row
-            │ (e.g. Euclidean distance on normalised features)
+            │ measure how far it is from every other row
+            │ (for example using distance on scaled values)
             ▼
-   Pick the K=10 most similar rows
+   Pick the K = 10 most similar rows
             ▼
-   Average THEIR income  →  use that as the imputed value
+   Take the average of THEIR income → use that value
 ```
 
 | | |
 |---|---|
-| ✅ **Big advantage** | 🔑 It **uses relationships between the other features** — exactly what mean replacement cannot do. A 10-year-old's nearest neighbours are other children, so you won't get the $50,000 nonsense |
-| ⚠️ **Limitation** | Assumes **numerical** data — averaging a category doesn't work |
-| 📌 **Nuance** | Categorical KNN *is* possible using **Hamming distance**, but KNN is **generally a better fit for numerical data** |
+| ✅ **The big benefit** | 🔑 It **uses the links between the other columns**. Mean replacement cannot do this. A 10 year old's nearest neighbours are other children, so you will not get the $50,000 mistake |
+| ⚠️ **The limit** | It expects **numbers**. You cannot take the average of a category |
+| 📌 **A detail** | You *can* use KNN on categories with something called **Hamming distance**. But KNN **works better on numbers** |
 
-### Deep learning — for categorical data
+### Deep learning — for category columns
 
-> 🔑 **Neural networks are excellent at categorisation**, so a deep learning model is the strong choice for imputing **categorical** features.
+> 🔑 **Neural networks are very good at sorting things into categories.** So deep learning is a strong choice for filling in **category** columns.
 
 | | |
 |---|---|
-| ✅ | **Hard to beat the results** |
-| ❌ | **Complicated** — lots of code, lots of tuning, heavy computation |
+| ✅ | **The results are very hard to beat** |
+| ❌ | **It is complicated.** A lot of code, a lot of tuning, and a lot of computing power |
 
 ### Regression
 
-Run a **multiple regression** on the other features to predict the missing one. Can capture **linear or non-linear** relationships. Perfectly reasonable.
+Use **multiple regression** on the other columns to predict the missing one. It can find **straight line or curved** relationships. This is a sensible choice.
 
-### MICE — ⭐ remember this acronym
+### MICE — ⭐ remember this name
 
-> **MICE = Multiple Imputation by Chained Equations.**
+> **MICE means Multiple Imputation by Chained Equations.**
 
-> **The state of the art for imputing missing data**, and an advanced form of the regression idea.
+> **It is the most advanced method for filling missing data.** It is an advanced version of the regression idea.
 
-> 📌 **The instructor's tip, in his words:** he didn't personally see it on the exam, but *"if I were writing the exam, I might put that on there."* **If "MICE" appears as an option for "what's a good way to impute missing data", it's very likely the correct answer.**
+> 📌 **The instructor's tip, in his own words:** he did not see it on his exam, but *"if I were writing the exam, I might put that on there."* **If you see "MICE" as an option for filling missing data, it is very likely the right answer.**
 
 ---
 
-## 7.6 🏆 The actual best answer: get more data
+## 7.6 🏆 The real best answer: get more data
 
-> **It's hard to beat just collecting more, better-quality real data.**
+> **Nothing beats collecting more real data of better quality.**
 
-Imputation is fundamentally **covering up a gap**. If you can go back to the source and collect complete data, do that instead.
+Filling in missing values only **hides the gap**. If you can go back to the source and collect complete data, do that instead.
 
-> **Better quality data in → better results out.** Imputation is what you do when you genuinely *can't* get more.
+> **Better data in means better results out.** You fill in missing values only when you truly cannot get more data.
 
 ## 7.7 Quick decision guide
 
 ```
-  Situation                                   →  Approach
+  Situation                                   →  What to do
   ───────────────────────────────────────────────────────────────────
   Can you collect more real data?             →  🏆 do that
-  Question asks for the BEST imputation       →  ⭐ MICE
-  Missing NUMERICAL feature                   →  KNN or regression
-  Missing CATEGORICAL feature                 →  deep learning
-  Column has heavy OUTLIERS                   →  median, not mean
-  Categorical + need something quick          →  most frequent value (mode)
-  Another column holds similar info           →  copy that field across
-  One corrupt row, plenty of data             →  dropping is fine
-  Missingness correlates with something       →  🚨 do NOT drop — you'll bias the data
+  Question asks for the BEST method           →  ⭐ MICE
+  A missing NUMBER column                     →  KNN or regression
+  A missing CATEGORY column                   →  deep learning
+  The column has big outliers                 →  median, not mean
+  A category, and you need something quick    →  the most common value (mode)
+  Another column holds similar information    →  copy that column across
+  One broken row, and lots of data            →  deleting it is fine
+  There is a pattern in what is missing       →  🚨 do NOT delete. It will bias the data
 ```
 
 ---
 ---
-
 # 8. Handling Unbalanced Data
 
-> **Unbalanced data = a big gap between the number of positive and negative cases in your training data.**
+> **Unbalanced data means you have far more of one answer than the other in your training data.**
 
-## 8.1 🚨 First — fix the terminology
+## 8.1 🚨 First, get the words right
 
-This trips people up, and the instructor says it caught him too:
+This confuses many people. The instructor says it confused him too.
 
 > **"Positive" does NOT mean good. "Negative" does NOT mean bad.**
 
-> 🔑 **Positive simply means: *the thing you are testing for*.**
+> 🔑 **Positive just means: *the thing you are looking for*.**
 
-| Model's job | Positive case | Negative case |
+| What the model looks for | Positive case | Negative case |
 |---|---|---|
-| Detect **fraud** | **Fraud** ✅ positive — even though fraud is terrible | Legitimate transaction |
-| Detect **disease** | **Having the disease** | Being healthy |
-| Detect **pod crash** | **The crash** | Normal running |
+| Find **fraud** | **Fraud** ✅ this is the positive case, even though fraud is a bad thing | A normal transaction |
+| Find **a disease** | **Having the disease** | Being healthy |
+| Find **a pod crash** | **The crash** | Running normally |
 
-> 💡 Think of it like a test result: a "positive COVID test" isn't good news. It just means *the thing was detected*.
+> 💡 Think of a medical test. A "positive COVID test" is not good news. It only means *the thing was found*.
 
-## 8.2 The problem, with the classic example
+## 8.2 The problem, with the usual example
 
-**Fraud detection.** Real fraud is rare — say **0.01%** of transactions.
+**Fraud detection.** Real fraud is rare. Say it is **0.01%** of all transactions.
 
 ```
    Training data:
@@ -1275,167 +1275,166 @@ This trips people up, and the instructor says it caught him too:
    ▏                                              0.01%  fraud
 ```
 
-**What the model learns:**
+**What the model works out:**
 
-> *"If I just predict NOT FRAUD every single time, I'm right 99.99% of the time. Great accuracy!"*
+> *"If I always say NOT FRAUD, I am right 99.99% of the time. My accuracy looks great."*
 
 ```
-   Model accuracy:  99.99%   ← looks fantastic
-   Fraud detected:  0        ← completely useless
+   Model accuracy:  99.99%   ← looks wonderful
+   Fraud found:     0        ← completely useless
 ```
 
-> 🚨 **This is the whole point: high accuracy can hide a model that has learned nothing.** It isn't predicting — it's guessing "no" every time.
+> 🚨 **This is the main point: high accuracy can hide a model that has learned nothing.** It is not really predicting. It just says "no" every time.
 
-> 📌 **The instructor notes this is mainly a problem with neural networks.**
+> 📌 **The instructor says this is mostly a problem with neural networks.**
 
 ---
 
-## 8.3 Oversampling — clone the minority
+## 8.3 Oversampling. Make copies of the rare class
 
-> **Take samples from the minority class and duplicate them, at random.**
+> **Take the rare rows and copy them, chosen at random.**
 
 ```
    Before:  fraud ▏            not-fraud ████████████████
    After:   fraud ████████     not-fraud ████████████████
-            ↑ same few rows, copied over and over
+            ↑ the same few rows, copied again and again
 ```
 
-> 💡 **The surprising part:** you'd think making identical copies couldn't possibly help — but **with neural networks it does.**
+> 💡 **The surprising part:** you would think exact copies could not help. But **with neural networks they do.**
 
-**Verdict:** simple, cheap, no information lost. Just blunt.
+**Result:** simple, cheap, and you lose no data. It is just a rough method.
 
 ---
 
-## 8.4 Undersampling — delete the majority
+## 8.4 Undersampling. Delete some of the common class
 
-> **Instead of adding minority samples, remove some majority ones.**
+> **Instead of adding rare rows, you remove some common ones.**
 
 ```
    Before:  fraud ▏   not-fraud ████████████████
    After:   fraud ▏   not-fraud ████
-                      ↑ real data thrown away
+                      ↑ real data has been deleted
 ```
 
-> 🚨 **Throwing data away is usually the wrong answer — you are discarding information.**
+> 🚨 **Deleting data is usually a bad choice. That data held useful information.**
 
-### The one case where it's defensible
+### The one time it makes sense
 
-> **A scaling problem** — you simply have more data than your hardware can process.
+> **When you have more data than your machines can handle.**
 
 But even then:
 
-> 🔑 **The better fix is to get more compute and scale out on a cluster** — not to delete data. *(Which is exactly what EMR/Spark from Parts 1–3 are for.)*
+> 🔑 **The better answer is to add more computing power and use a cluster.** Do not delete data. *(This is exactly what EMR and Spark in Parts 1 to 3 are for.)*
 
-> 📌 **Exam read: if "undersampling" is an option, it's usually the weak answer.**
+> 📌 **For the exam: if "undersampling" is one of the options, it is usually the weak answer.**
 
 ---
 
-## 8.5 ⭐ SMOTE — the good answer
+## 8.5 ⭐ SMOTE. The good answer
 
-> **SMOTE = Synthetic Minority Over-sampling TEchnique.**
+> **SMOTE means Synthetic Minority Over-sampling TEchnique.**
 
-> **It artificially *generates new* minority samples using K-Nearest Neighbours — rather than just copying existing ones.**
+> **It creates *brand new* rare rows using K-Nearest Neighbours. It does not just copy the ones you have.**
 
 ### How it works
 
 ```
-   For each sample in the MINORITY class:
+   For each row in the RARE class:
         │
-        ① run KNN → find its nearest neighbours
+        ① run KNN → find the rows most similar to it
         │
-        ② take the MEAN of those neighbours
+        ② take the AVERAGE of those neighbours
         │
         ▼
-   ③ create a NEW synthetic sample from that average
+   ③ build a NEW row from that average
 ```
 
-> 🔑 **Why it beats plain oversampling:** the new rows are **fabricated but grounded in real data**. Oversampling gives you the same row 50 times; SMOTE gives you 50 *plausible new* rows.
+> 🔑 **Why it is better than plain oversampling:** the new rows are **made up, but based on real data**. Oversampling gives you the same row 50 times. SMOTE gives you 50 new rows that look believable.
 
-> 📌 **It does both:** generates new minority samples **and** undersamples the majority class.
+> 📌 **The lecture says it does two things:** it creates new rare rows **and** removes some common rows.
 
-| Method | What it does | Quality |
+| Method | What it does | How good |
 |---|---|---|
-| Oversampling | **Copies** existing minority rows | Basic |
-| Undersampling | **Deletes** majority rows | ⚠️ Usually bad |
-| **SMOTE** | **Creates new** minority rows via KNN averages | ⭐ **Best of the three** |
+| Oversampling | **Copies** rare rows | Basic |
+| Undersampling | **Deletes** common rows | ⚠️ Usually bad |
+| **SMOTE** | **Creates new** rare rows using KNN | ⭐ **The best of the three** |
 
-> 🧠 **Note the repeat:** KNN appeared in Part 7 for imputation, and appears again here for SMOTE. Same tool, two different jobs — "find similar rows and average them."
+> 🧠 **Notice the repeat:** KNN was used in Part 7 to fill missing values. Here it is used again for SMOTE. It is the same tool doing two different jobs: "find similar rows and average them".
 
 ---
 
-## 8.6 Adjusting the threshold
+## 8.6 Changing the threshold
 
-A completely different angle — **don't change the data, change the decision point.**
+This is a completely different idea. **Do not change the data. Change the point where you make the decision.**
 
-> **Classification models don't output "fraud / not fraud". They output a *probability*.** *You* choose the cut-off.
+> **A classification model does not say "fraud" or "not fraud". It gives you a *probability*.** *You* choose the cut-off point.
 
 ```
-   model says: "87% chance this is fraud"
+   the model says: "there is an 87% chance this is fraud"
 
    threshold = 0.90  →  not flagged
    threshold = 0.50  →  FLAGGED
 ```
 
-### Which way to move it
+### Which way should you move it?
 
 ```
    RAISE the threshold  ↑        LOWER the threshold  ↓
    ────────────────────────      ────────────────────────
-   fewer things flagged          more things flagged
-   ✅ fewer FALSE POSITIVES      ✅ fewer FALSE NEGATIVES
-   ❌ more FALSE NEGATIVES       ❌ more FALSE POSITIVES
-   (you miss real fraud)         (you annoy real customers)
+   fewer things get flagged      more things get flagged
+   ✅ fewer FALSE ALARMS         ✅ you miss fewer real cases
+   ❌ you miss more real fraud   ❌ more false alarms
 ```
 
-> 🔑 **It is always a trade-off. You cannot reduce both at once by moving a threshold.**
+> 🔑 **This is always a trade-off. Moving the threshold cannot improve both sides at once.**
 
-### ⭐ The real question: which error costs more?
+### ⭐ The real question: which mistake costs more?
 
-**Fraud example, both directions:**
+**The fraud example, both ways:**
 
-| Choice | Consequence |
+| Your choice | What happens |
 |---|---|
-| **Raise** the threshold | Fewer customers get their card wrongly blocked — but **real fraud slips through** |
-| **Lower** the threshold | Catch more fraud — but **more customers are wrongly interrupted** |
+| **Raise** the threshold | Fewer customers get their card blocked by mistake. But **some real fraud gets through** |
+| **Lower** the threshold | You catch more fraud. But **more customers get blocked by mistake** |
 
-> **For fraud, you're often better off being wrong in the "flag it anyway" direction** — missing real fraud usually costs more than a false alarm.
+> **For fraud, it is often better to flag too much than too little.** Missing real fraud usually costs more than a false alarm.
 
-> 🚨 **The exam framing: weigh the cost of a false positive against the cost of a false negative, and set the threshold accordingly.** This is a judgement about the business, not about the model.
+> 🚨 **The exam way of saying it: compare the cost of a false alarm with the cost of a missed case, then set the threshold.** This is a business decision, not a model decision.
 
 ---
 
-## 8.7 ⚠️ Where the lecture oversimplifies
+## 8.7 ⚠️ Where the lecture is not exactly right
 
-Two clarifications. **Answer the exam the way the course teaches it** — these are for your real understanding.
+Two points. **Answer the exam the way the course teaches it.** These notes are for your real understanding.
 
-**1. SMOTE does not undersample the majority class.**
+**1. SMOTE does not delete rows from the common class.**
 
-The lecture says SMOTE *"both generates new samples and under-samples the majority class."* Plain **SMOTE only oversamples the minority class**. Combining the two is a *separate* technique:
+The lecture says SMOTE *"both generates new samples and under-samples the majority class."* Plain **SMOTE only adds new rare rows**. Doing both is a *different* method:
 
 | Method | What it does |
 |---|---|
-| `SMOTE` | Oversamples the minority only |
-| `SMOTEENN` | SMOTE **+** Edited Nearest Neighbours cleanup |
-| `SMOTETomek` | SMOTE **+** Tomek-links cleanup |
+| `SMOTE` | Adds rare rows only |
+| `SMOTEENN` | SMOTE **plus** a cleanup step called Edited Nearest Neighbours |
+| `SMOTETomek` | SMOTE **plus** a cleanup step called Tomek links |
 
-**2. SMOTE interpolates — it doesn't take the plain mean of the neighbours.**
+**2. SMOTE does not take the plain average of the neighbours.**
 
-The lecture describes "taking the mean of those neighbours". The actual algorithm:
+The lecture says it takes "the mean of those neighbours". Here is what it really does:
 
 ```
-  ① pick a minority sample  A
-  ② find its K nearest minority neighbours
+  ① pick a rare row  A
+  ② find its K nearest rare neighbours
   ③ pick ONE of them at random          → B
   ④ pick a random point ON THE LINE between A and B
 
         A ●────────✦────────● B
                    ↑
-            the new synthetic sample
+            the new row goes here
 ```
 
-> **Why the distinction matters:** averaging all K neighbours would pull every synthetic point toward the centre of the cluster. Random interpolation spreads new points **across the minority region**, which is what actually gives SMOTE its variety.
+> **Why this matters:** if you averaged all K neighbours, every new row would sit near the middle of the group. Picking a random point on a line spreads the new rows **across the whole area**. That is what gives SMOTE its variety.
 
-> 📌 Both of these are close enough that the lecture's version still answers exam questions correctly. Just don't carry the wrong mental model into real work.
+> 📌 Both of these are close enough that the lecture version still gets exam questions right. Just do not carry the wrong picture into real work.
 
 ---
 
@@ -1445,50 +1444,49 @@ The lecture describes "taking the mean of those neighbours". The actual algorith
   Situation                                      →  Answer
   ─────────────────────────────────────────────────────────────────
   "Best way to handle unbalanced data"           →  ⭐ SMOTE
-  Rare positive class, high accuracy but useless →  unbalanced data problem
-  Need more minority samples, cheaply            →  oversampling (copies)
-  Too much data for the hardware                 →  undersampling… but better: more compute
-  Too many false positives                       →  RAISE the threshold
+  Rare case, high accuracy, useless model        →  unbalanced data problem
+  Need more rare rows, cheaply                   →  oversampling (copies)
+  Too much data for the machines                 →  undersampling, but adding compute is better
+  Too many false alarms                          →  RAISE the threshold
   Missing too many real cases                    →  LOWER the threshold
 ```
 
 ---
 
-## 8.9 Relevance for an AI-oriented DevOps engineer
+## 8.9 What matters for an AI focused DevOps engineer
 
 | | |
 |---|---|
-| 🛠️ **Job** | **Threshold tuning** is the one piece you'll genuinely touch. It's the same skill as tuning an alerting rule: too sensitive and you drown the team in noise, too strict and you miss the real incident. Same trade-off, different domain |
-| 🛠️ **Job** | **The threshold belongs in config, not in the model.** It's a servable parameter you can change without retraining — so it should be deployable on its own, and versioned alongside the model |
-| 🛠️ **Job** | 🚨 **Resampling-before-splitting is a pipeline bug you can catch in review.** If SMOTE runs before `train_test_split`, the evaluation numbers are fiction |
-| 🧠 **Context** | Knowing *why* a model with 99.99% accuracy can be worthless — so you don't accept "accuracy" as a deployment gate, and so you understand what a data scientist means by "the classes are imbalanced" |
-| 📝 **Exam** | **SMOTE's full name and mechanism**, and the oversampling/undersampling ranking. Memorise the cue, don't go deeper |
+| 🛠️ **Job** | **Setting the threshold** is the part you will really touch. It is the same skill as setting an alert rule. Too sensitive and the team gets flooded with noise. Too strict and you miss the real problem |
+| 🛠️ **Job** | **The threshold belongs in config, not inside the model.** You can change it without training again. So it should be deployable on its own, and it should be versioned with the model |
+| 🛠️ **Job** | 🚨 **Resampling before splitting the data is a bug you can catch in a code review.** If SMOTE runs before `train_test_split`, the test scores are not real |
+| 🧠 **Context** | Understand *why* a model with 99.99% accuracy can be useless. Then you will not accept "accuracy" as a release check, and you will understand a data scientist who says "the classes are imbalanced" |
+| 📝 **Exam** | **The full name of SMOTE and how it works**, and the order of oversampling and undersampling. Learn the clue, do not go deeper |
 
 ---
 ---
-
 # 9. Handling Outliers
 
-Three questions this lecture answers: **how do you identify outliers, should you remove them, and what does AWS use?**
+This lecture answers three questions. **How do you find outliers? Should you remove them? And what does AWS use?**
 
-First we need two pieces of maths — and they're genuinely easy.
+First we need two bits of maths. Both are easy.
 
 ## 9.1 Variance (σ²)
 
-> **Variance = the average of the squared differences from the mean.**
+> **Variance is the average of the squared differences from the mean.**
 
-### Worked example — people standing in a queue each hour
+### Worked example. People waiting in a queue each hour
 
-**Data: `1, 4, 5, 4, 8`**
+**The data: `1, 4, 5, 4, 8`**
 
-**Step 1 — find the mean**
+**Step 1. Find the mean (the average)**
 ```
    (1 + 4 + 5 + 4 + 8) ÷ 5  =  22 ÷ 5  =  4.4
 ```
 
-**Step 2 — find each difference from the mean**
+**Step 2. For each number, find how far it is from the mean**
 
-| Value | minus mean | Difference |
+| Value | Minus the mean | Difference |
 |---|---|---|
 | 1 | 1 − 4.4 | **−3.4** |
 | 4 | 4 − 4.4 | −0.4 |
@@ -1496,21 +1494,21 @@ First we need two pieces of maths — and they're genuinely easy.
 | 4 | 4 − 4.4 | −0.4 |
 | 8 | 8 − 4.4 | **3.6** |
 
-**Step 3 — square each difference**
+**Step 3. Square each difference**
 
 | Difference | Squared |
 |---|---|
-| −3.4 | **11.56** ← far from mean, big number |
+| −3.4 | **11.56** ← far from the mean, so a big number |
 | −0.4 | 0.16 |
 | 0.6 | 0.36 |
 | −0.4 | 0.16 |
-| 3.6 | **12.96** ← far from mean, big number |
+| 3.6 | **12.96** ← far from the mean, so a big number |
 
-### 🔑 Why square them? Two reasons
-1. **Negatives would cancel out positives** and the total would collapse to zero. Squaring makes every difference positive.
-2. **It amplifies outliers.** Being far from the mean gets punished much harder than being close — look at `11.56` vs `0.16` above.
+### 🔑 Why do we square them? Two reasons
+1. **The minus numbers would cancel out the plus numbers**, and the total would come to zero. Squaring makes every number positive.
+2. **It makes outliers stand out.** A value far from the mean gets a much bigger score. Compare `11.56` with `0.16` above.
 
-**Step 4 — average the squared differences**
+**Step 4. Take the average of the squared differences**
 ```
    (11.56 + 0.16 + 0.36 + 0.16 + 12.96) ÷ 5  =  25.2 ÷ 5  =  5.04
 
@@ -1519,21 +1517,21 @@ First we need two pieces of maths — and they're genuinely easy.
 
 ## 9.2 Standard deviation (σ)
 
-> **Standard deviation = the square root of the variance.**
+> **Standard deviation is the square root of the variance.**
 
 ```
    σ  =  √5.04  =  2.24
 ```
 
-> 🔑 **This is why variance is written σ² — sigma *squared*.** Sigma (σ) is the standard deviation, so squaring it gives the variance. The notation is telling you the relationship.
+> 🔑 **This is why variance is written as σ², meaning sigma *squared*.** Sigma (σ) is the standard deviation. Square it and you get the variance. The symbol tells you the relationship.
 
-**In practice we talk about standard deviation far more than variance**, because it's back in the original units (people, dollars) instead of squared units.
+**In real life people talk about standard deviation much more than variance.** This is because it uses the original units, like people or dollars, instead of squared units.
 
-## 9.3 ⭐ Using σ to identify outliers
+## 9.3 ⭐ Using σ to find outliers
 
-> **A value within **one standard deviation** of the mean is a "typical" value. Values beyond that are candidates for being outliers.**
+> **A value inside **one standard deviation** of the mean is a normal value. Values outside that might be outliers.**
 
-**Our data again — mean 4.4, σ 2.24:**
+**Our data again. The mean is 4.4 and σ is 2.24:**
 
 ```
          mean − σ              mean              mean + σ
@@ -1547,101 +1545,101 @@ First we need two pieces of maths — and they're genuinely easy.
 - `1` is below 2.16 → **outlier**
 - `8` is above 6.64 → **outlier**
 
-> 💡 **The real value here: you no longer have to eyeball it.** "That number looks weird" becomes "that number is 2.1 standard deviations from the mean." It's a **mathematical basis**, not a guess.
+> 💡 **The real benefit: you no longer have to guess by looking.** Instead of "that number looks strange", you can say "that number is 2.1 standard deviations from the mean". Now you have **a number to back it up**.
 
-### ⚠️ But the cut-off is still a judgement call
+### ⚠️ But you still choose the cut-off
 
-> **How many standard deviations counts as an outlier — 1? 2? 3? — is your decision.**
+> **How many standard deviations counts as an outlier? 1? 2? 3? That is your decision.**
 
-There is **no hard-and-fast rule**. You look at the data, the histogram, the distribution, and decide. Describing a point as *"three standard deviations from the mean"* is the standard way to say **how much** of an outlier it is.
+There is **no fixed rule**. You look at the data, the chart and the spread, then decide. Saying a point is *"three standard deviations from the mean"* is the normal way to describe **how extreme** it is.
 
-## 9.4 Box-and-whisker plots — the other method
+## 9.4 Box and whisker plots. The other method
 
-> Box plots have outlier detection **built in**, and they define an outlier as lying beyond **1.5 × the interquartile range (IQR)**.
+> Box plots find outliers for you. They say an outlier is anything beyond **1.5 times the interquartile range (IQR)**.
 
 ```
          ┌───┬────────┐
     ○    │   │        │        ○  ○
          └───┴────────┘
-    ↑      the box = middle 50%        ↑
-  outlier   (the interquartile range)  outliers
+    ↑      the box = the middle 50%     ↑
+  outlier   (this is the IQR)        outliers
 
-   whiskers extend to 1.5 × IQR; anything past them is an outlier
+   the lines reach out to 1.5 × IQR. Anything past them is an outlier
 ```
 
-> 📌 **Two numbers to keep straight: standard deviation uses *your chosen* multiple of σ; box plots use the fixed convention of *1.5 × IQR*.**
+> 📌 **Keep these two apart. With standard deviation, *you* pick the multiple. With box plots, the number is always *1.5 × IQR*.**
 
 ## 9.5 ⭐⭐ AWS Random Cut Forest
 
-> **Random Cut Forest (RCF) = AWS's own anomaly/outlier detection algorithm.**
+> **Random Cut Forest, or RCF, is the AWS algorithm for finding outliers and strange behaviour.**
 
-**Where it appears:**
+**Where you find it:**
 
-| Service | Use |
+| Service | What it does there |
 |---|---|
-| **Amazon QuickSight** | Anomaly detection in dashboards |
-| **Kinesis Data Analytics** | 🔑 Anomaly detection on **streaming** data |
-| **Amazon SageMaker** | Built-in algorithm |
-| …and more | It keeps spreading across AWS |
+| **Amazon QuickSight** | Finds strange values in dashboards |
+| **Kinesis Data Analytics** | 🔑 Finds strange values in **streaming** data |
+| **Amazon SageMaker** | A built-in algorithm |
+| And more | AWS keeps adding it to new services |
 
-> 🚨 **The instructor's direct tip: "Amazon seems really, really proud of their Random Cut Forest algorithm."** If a question mentions **outlier or anomaly detection** and **Random Cut Forest** is an option, **there's a very good chance it's the answer.**
+> 🚨 **The instructor's tip, in his own words: "Amazon seems really, really proud of their Random Cut Forest algorithm."** If a question is about **finding outliers or strange behaviour** and **Random Cut Forest** is one of the options, **it is very likely the right answer.**
 
 ---
 
-## 9.6 ⭐ Should you actually remove outliers?
+## 9.6 ⭐ Should you remove outliers?
 
-**This is the part that requires thought, not maths.**
+**This part needs thinking, not maths.**
 
-> **Remove outliers when they are not consistent with what you're trying to model. Do NOT remove them just because they're inconvenient.**
+> **Remove outliers when they do not belong to the thing you are modelling. Do NOT remove them just because they are annoying.**
 
-### ✅ Cases where removing is legitimate
+### ✅ When removing is right
 
 | Example | Why |
 |---|---|
-| **Collaborative filtering / movie recommendations** | A handful of **power users** who rated *every* movie ever made would have **inordinate influence** over everyone else's recommendations. You don't want a few people steering the whole model |
-| **Users with too few ratings** | The opposite end — too little signal to be useful |
-| **Web log data** | 🔑 An outlier may mean **something is wrong with your data**: **bots, malicious traffic, automated agents**. These aren't humans, and you're trying to model humans |
+| **Movie recommendations** | A few **heavy users** have rated *every* film ever made. They would have **far too much power** over what everyone else is recommended. You do not want a handful of people controlling the model |
+| **Users with very few ratings** | The other extreme. They give too little information to be useful |
+| **Web log data** | 🔑 An outlier may mean **your data has a problem**: **bots, attack traffic, or automated programs**. These are not people, and you are trying to model people |
 
-### ❌ The case where removing is *wrong*
+### ❌ When removing is wrong
 
-> **If someone asks for the mean income in the United States, you cannot throw out the billionaires because you dislike them.**
+> **If someone asks for the mean income in the United States, you cannot delete the billionaires because you do not like them.**
 
-Those billions genuinely **do** push the mean up. That's a real fact about the data.
+Those billions really **do** push the average up. That is a true fact about the data.
 
 ```
-   Removing them = fudging your numbers.
-   If they wanted a figure unaffected by billionaires,
+   Deleting them = changing the numbers to suit yourself.
+   If they wanted a number that billionaires cannot affect,
    they would have asked for the MEDIAN.
 ```
 
-> 🔑 **The principle: "don't fudge your numbers by throwing out outliers — but do throw out outliers that aren't consistent with what you're modelling."**
+> 🔑 **The rule: do not change your numbers by deleting outliers. But do delete outliers that do not belong to what you are modelling.**
 
-## 9.7 The income-inequality demo
+## 9.7 The income demo
 
-Set-up: a **normal distribution of incomes centred on $27,000**, plus **one billionaire** appended.
+The setup: a normal spread of incomes around **$27,000**, plus **one billionaire** added at the end.
 
 ```
    BEFORE removing the outlier
    │█
    │█                                              ·  ← the billionaire
    └───────────────────────────────────────────────────
-     ↑ every normal person squashed into one thin bar
+     ↑ every normal person is squashed into one thin bar
 
-   AFTER rejecting outliers beyond 2σ
+   AFTER removing anything beyond 2σ
    │      ▁▃▅█████▅▃▁
    └───────────────────────────────────────────────────
-          ↑ a readable distribution, mean back near $27,000
+          ↑ now you can read it, and the mean is near $27,000 again
 ```
 
-**The reject-outliers function used:** compute the **median**, compute the **standard deviation**, and discard anything beyond **two standard deviations**.
+**What his function does:** find the **median**, find the **standard deviation**, then throw away anything more than **two standard deviations** away.
 
-> 📌 **Note it used the median, not the mean, as the centre point** — deliberately, because (as in Part 7) **the median is far less affected by the very outliers you're trying to find**. Using the mean would let the billionaire distort the very thing meant to detect the billionaire.
+> 📌 **Notice that he used the median as the centre, not the mean.** This was on purpose. As in Part 7, **the median is much less affected by the outlier you are hunting**. If he had used the mean, the billionaire would have spoiled the very test designed to catch him.
 
-> **The closing question he leaves you with:** *is it actually appropriate to throw away that billionaire?* It depends entirely on the **business outcome you're trying to achieve**.
+> **The question he leaves you with:** *should you really throw away that billionaire?* It depends completely on **what the business is trying to achieve**.
 
 ## 9.8 In Python
 
-**The maths from 9.1–9.2, verified:**
+**The maths from 9.1 and 9.2, checked:**
 
 ```python
 import numpy as np
@@ -1657,24 +1655,24 @@ mean, sd = data.mean(), data.std()
 print([x for x in data if abs(x - mean) > sd])   # [1, 8]  ✅
 ```
 
-> 📌 **One gotcha:** `np.var()` divides by **n** (population variance — what the lecture computes), while `pandas.Series.var()` divides by **n−1** (sample variance) by default. Same data, slightly different numbers. Use `ddof=0` in pandas to match NumPy.
+> 📌 **One thing to watch:** `np.var()` divides by **n**, which is what the lecture does. But `pandas.Series.var()` divides by **n−1** by default. Same data, slightly different answer. Use `ddof=0` in pandas to match NumPy.
 
-**The reject-outliers function he demos:**
+**The function he demos:**
 
 ```python
 def reject_outliers(data, m=2):
-    centre = np.median(data)        # median, not mean — deliberate
+    centre = np.median(data)        # median, not mean. This is on purpose
     sd     = np.std(data)
     return data[abs(data - centre) < m * sd]
 
 incomes = np.random.normal(27000, 15000, 10000)
 incomes = np.append(incomes, [1_000_000_000])    # one billionaire
 
-print(incomes.mean())                      # ~127,000  ← wrecked
-print(reject_outliers(incomes).mean())     # ~27,000   ← sane again
+print(incomes.mean())                      # about 127,000  ← ruined
+print(reject_outliers(incomes).mean())     # about 27,000   ← sensible again
 ```
 
-**The box-plot / IQR method from 9.4:**
+**The box plot method from 9.4:**
 
 ```python
 q1, q3 = np.percentile(data, [25, 75])
@@ -1685,44 +1683,44 @@ outliers = data[(data < lower) | (data > upper)]
 
 ---
 
-## 9.9 ⚠️ Where the lecture oversimplifies
+## 9.9 ⚠️ Where the lecture is not exactly right
 
-Three clarifications. **Answer the exam as taught** — these are for real-world use.
+Three points. **Answer the exam the way he teaches it.** These notes are for real work.
 
-**1. "Within one standard deviation is typical" is a weak outlier rule.**
+**1. "Inside one standard deviation is normal" is a weak rule.**
 
-In a normal distribution:
+In a normal spread of data:
 
 | Range | Data inside | Data *outside* |
 |---|---|---|
-| **1σ** | ~68% | **~32%** |
-| **2σ** | ~95% | ~5% |
-| **3σ** | ~99.7% | ~0.3% |
+| **1σ** | about 68% | **about 32%** |
+| **2σ** | about 95% | about 5% |
+| **3σ** | about 99.7% | about 0.3% |
 
-> 🚨 **Flagging everything beyond 1σ would mark roughly a third of perfectly normal data as outliers.** In practice people use **2σ or 3σ**. The lecture does say the multiple is a judgement call — just don't take 1σ as a sensible default. (His own demo code uses `m=2`.)
+> 🚨 **If you flagged everything beyond 1σ, you would mark about one third of perfectly normal data as outliers.** In real work people use **2σ or 3σ**. The lecture does say you choose the number yourself. Just do not use 1σ as your default. His own demo code uses `m=2`.
 
-**2. Using standard deviation to find outliers is partly self-defeating.**
+**2. Using standard deviation to find outliers works against itself.**
 
-Look at the demo again: it centres on the **median** (robust) but measures spread with the **standard deviation** — and σ is itself massively inflated by the billionaire you're trying to detect. The outlier widens the net that's meant to catch it.
+Look at the demo again. It uses the **median** as the centre, which resists outliers. But it measures the spread with the **standard deviation**, and σ is made much bigger by the billionaire you are trying to find. So the outlier makes the net wider, and then it slips through that wider net.
 
-> **The properly robust version** uses **MAD (Median Absolute Deviation)**, where both the centre *and* the spread resist outliers:
+> **The properly safe version** uses **MAD, the Median Absolute Deviation**. Here both the centre *and* the spread resist outliers:
 
 ```python
 from scipy.stats import median_abs_deviation
 
 def reject_outliers_mad(data, m=3):
     centre = np.median(data)
-    mad = median_abs_deviation(data, scale="normal")   # robust spread
+    mad = median_abs_deviation(data, scale="normal")   # a spread that resists outliers
     return data[abs(data - centre) < m * mad]
 ```
 
-> 📌 Not exam material. But if you ever build outlier filtering for real, **MAD over σ**.
+> 📌 This is not on the exam. But if you ever build outlier filtering for real, **use MAD instead of σ**.
 
-**3. "Kinesis Analytics" has been renamed.**
+**3. "Kinesis Analytics" has a new name.**
 
-The service the lecture calls **Kinesis Data Analytics** is now **Amazon Managed Service for Apache Flink**. AWS has also been winding down the older SQL-based variant, which is where the `RANDOM_CUT_FOREST` SQL function lived.
+The service the lecture calls **Kinesis Data Analytics** is now called **Amazon Managed Service for Apache Flink**. AWS has also been closing down the older SQL version, which is where the `RANDOM_CUT_FOREST` SQL function lived.
 
-> **For the exam:** the association **Random Cut Forest ↔ streaming anomaly detection ↔ Kinesis** is still what's being tested, and exam questions lag behind renames. Know both names.
+> **For the exam:** the link between **Random Cut Forest**, **streaming**, and **Kinesis** is still what gets tested. Exam questions are usually behind the latest names. So learn both names.
 
 ---
 
@@ -1731,136 +1729,135 @@ The service the lecture calls **Kinesis Data Analytics** is now **Amazon Managed
 ```
   Situation                                        →  Answer
   ──────────────────────────────────────────────────────────────────
-  AWS service for anomaly/outlier detection        →  ⭐⭐ Random Cut Forest
-  Anomaly detection on a STREAM                    →  Kinesis Analytics + RCF
-  Identify outliers mathematically                 →  standard deviations from the mean
+  AWS service for finding outliers                 →  ⭐⭐ Random Cut Forest
+  Finding strange values in a STREAM               →  Kinesis Analytics + RCF
+  Find outliers using maths                        →  standard deviations from the mean
   Box plot definition of an outlier                →  beyond 1.5 × IQR
-  Bots / malicious traffic in web logs             →  remove — not what you're modelling
-  Power users dominating recommendations           →  remove — undue influence
-  Billionaires skewing a requested MEAN            →  🚨 keep them — that's real data
-  Want a figure outliers can't skew                →  use the MEDIAN instead
+  Bots or attack traffic in web logs               →  remove. They are not what you model
+  Heavy users controlling recommendations          →  remove. They have too much power
+  Billionaires affecting a requested MEAN          →  🚨 keep them. That is real data
+  You want a number outliers cannot affect         →  use the MEDIAN instead
 ```
 
-## 9.11 Relevance for an AI-oriented DevOps engineer
+## 9.11 What matters for an AI focused DevOps engineer
 
 | | |
 |---|---|
-| 🛠️ **Job** | **This is the most directly useful part of Section 3 for you.** Outlier/anomaly detection *is* observability. Standard-deviation-based thresholds are how dynamic alerting works, and **Kinesis Analytics + Random Cut Forest** is a real pattern for anomaly detection on streaming telemetry. You may well build this, not just study it |
-| 🛠️ **Job** | **Mean vs median** matters in your own dashboards — one slow request can wreck a mean latency figure, which is exactly why **p50/p95/p99 percentiles** exist rather than averages |
-| 🧠 **Context** | The judgement question — *is this outlier bad data or real data?* A traffic spike could be a bot (discard) or a genuine launch (keep). Same decision you make reading a metrics graph |
-| 📝 **Exam** | **Random Cut Forest + which services host it**, and **1.5 × IQR** for box plots. The variance/σ arithmetic is unlikely to be computed by hand, but know **σ² = variance, σ = standard deviation** |
+| 🛠️ **Job** | **This is the most useful part of Section 3 for you.** Finding outliers is the same thing as observability. Alerts based on standard deviation are how dynamic alerting works. **Kinesis Analytics with Random Cut Forest** is a real way to find strange behaviour in streaming data. You could build this, not just study it |
+| 🛠️ **Job** | **Mean against median matters in your own dashboards.** One very slow request can ruin an average latency number. This is exactly why we use **p50, p95 and p99 percentiles** instead of averages |
+| 🧠 **Context** | The thinking part: *is this outlier bad data or real data?* A traffic spike might be a bot (remove it) or a real product launch (keep it). You already make this decision when you read a metrics graph |
+| 📝 **Exam** | **Random Cut Forest and which services have it**, and **1.5 × IQR** for box plots. You will probably not have to do the maths by hand, but know that **σ² is variance and σ is standard deviation** |
 
 ---
 ---
-
 # 10. Binning, Transforming, Encoding, Scaling, Shuffling
 
-The remaining five feature-engineering techniques. **One-hot encoding and scaling are the two most exam-likely.**
+These are the last five feature engineering tools. **One-hot encoding and scaling are the two most likely to appear in the exam.**
 
 ---
 
 ## 10.1 Binning
 
-> **Binning = turning numerical data into categorical data by grouping values into ranges.**
+> **Binning means turning numbers into categories by putting them into groups.**
 
 ```
    age 22.37  ─┐
-   age 25     ─┼──→  bin: "20s"
+   age 25     ─┼──→  group: "20s"
    age 29     ─┘
 
    age 31     ─┐
-   age 38     ─┴──→  bin: "30s"
+   age 38     ─┴──→  group: "30s"
 ```
 
-Instead of training on "this person is 22 years and 3 months old", you train on "this person is **a 20-something**."
+Instead of training on "this person is 22 years and 3 months old", you train on "this person is **in their twenties**".
 
-### Why do it?
+### Why would you do this?
 
-**Reason 1 — ⭐ uncertainty in your measurements (the legitimate one)**
+**Reason 1. ⭐ Your measurements are not exact. This is the good reason**
 
-> If your measurement isn't precise, there's **no real information** in `22.37` vs `22.38`.
+> If your measurement is not precise, there is **no real information** in `22.37` compared with `22.38`.
 
-People misremember their birthday, or give different answers on different days. **Binning covers up imprecision in the measurement.**
+People get their birthday wrong, or give a different answer on a different day. **Binning hides that lack of precision.**
 
-**Reason 2 — you want to use a model that works on categorical data**
+**Reason 2. You want to use a model that only takes categories**
 
-> ⚠️ **The instructor calls this questionable.** Binning **throws information away**. If this is your reason, think hard about why.
+> ⚠️ **The instructor says this reason is weak.** Binning **throws information away**. If this is your reason, think carefully about it.
 
-> 🔑 **The rule: the only genuinely legitimate reason to bin is to remove uncertainty or error in the underlying measurements.**
+> 🔑 **The rule: the only good reason to bin is to remove uncertainty or errors in the measurement.**
 
 ### ⭐ Quantile binning
 
-> **Quantile binning categorises data by its place in the *distribution*, so that every bin ends up with an equal number of samples.**
+> **Quantile binning groups data by its position in the spread. Every group ends up with the same number of rows.**
 
 ```
-   ORDINARY binning (by range)        QUANTILE binning (by count)
-   20s:  ████████████                 bin 1:  ████
-   30s:  ████                         bin 2:  ████
-   40s:  █                            bin 3:  ████
-   ↑ wildly uneven bin sizes          ↑ EQUAL number of samples in each
+   NORMAL binning (by range)          QUANTILE binning (by count)
+   20s:  ████████████                 group 1:  ████
+   30s:  ████                         group 2:  ████
+   40s:  █                            group 3:  ████
+   ↑ the groups are very uneven       ↑ EVERY group has the same count
 ```
 
-> 📌 **The one fact to memorise: quantile binning gives you *equal-sized* bins.** That's the whole distinction.
+> 📌 **The one fact to remember: quantile binning gives you groups of equal size.** That is the whole difference.
 
 ---
 
 ## 10.2 Transforming
 
-> **Apply a mathematical function to a feature to make it better suited to your algorithm.**
+> **Apply a maths function to a feature so it suits your algorithm better.**
 
-### Why — models struggle with non-linear data
+### Why. Models find curved data hard
 
-If a feature has an **exponential trend**, applying a **logarithm** can straighten it into something linear that the model can actually learn.
+If a feature grows **exponentially**, taking the **logarithm** can turn the curve into a straight line. A straight line is much easier for a model to learn.
 
 ```
-   Raw feature x  (exponential curve)      After ln(x)  (straight line)
+   The raw feature x (a curve)          After taking ln(x) (a straight line)
        │        ╱                              │      ╱
        │      ╱                                │    ╱
        │   ╱                                   │  ╱
        │╱                                      │╱
        └──────────────                         └──────────────
-   hard for a model to fit              much easier to fit
+   hard for a model to follow            much easier to follow
 ```
 
-> 🧠 **Same idea you've seen twice already:** the log transform in Part 4, and taking the log of IDF in Part 5. When data is exponentially distributed, **take the log**.
+> 🧠 **You have seen this idea twice already:** the log transform in Part 4, and the log of IDF in Part 5. When data grows exponentially, **take the log**.
 
 ### ⭐ The YouTube example
 
-YouTube published a paper on how their recommendations work. In their feature engineering:
+YouTube published a paper about how their recommendations work. In their feature engineering:
 
-> **For any numeric feature `x` — e.g. "how long since you watched this video" — they also feed in `x²` and `√x`.**
+> **For any number feature `x`, such as "how long since you watched this video", they also feed in `x²` and `√x`.**
 
-| Fed into the model | Lets it learn |
+| What they feed in | What the model can then learn |
 |---|---|
-| `x` | linear relationships |
-| `x²` | **super-linear** trends (growing faster than linear) |
-| `√x` | **sub-linear** trends (growing slower than linear) |
+| `x` | straight line relationships |
+| `x²` | trends that **grow faster** than a straight line |
+| `√x` | trends that **grow slower** than a straight line |
 
-> 🔑 **The key insight: they're not *replacing* the feature — they're *creating new features* alongside it.** The original `x` is still there. And it measurably improved their results.
+> 🔑 **The important part: they do not *replace* the feature. They *add new features* next to it.** The original `x` is still there. And it made their results better.
 
-> ⚠️ **But remember the curse of dimensionality (Part 4).** Adding `x²` and `√x` triples your feature count. Feature engineering is **the balance between just enough information and too much.**
+> ⚠️ **But remember the curse of dimensionality from Part 4.** Adding `x²` and `√x` gives you three times as many features. Feature engineering is **the balance between enough information and too much**.
 
 ---
 
 ## 10.3 ⭐⭐ One-hot encoding
 
-> **Create one "bucket" per category. Put a `1` in the bucket for the category that applies, and `0` everywhere else.**
+> **Make one slot for every category. Put a `1` in the slot that applies, and `0` in all the others.**
 
-> 🚨 **The instructor says directly: "that is probably something you'll see on the exam."**
+> 🚨 **The instructor says plainly: "that is probably something you'll see on the exam."**
 
 ### The handwriting example
 
-Recognising handwritten digits **0–9**. The image shows an **8**:
+You are recognising handwritten digits from **0 to 9**. The picture shows an **8**:
 
 ```
    category:   0    1    2    3    4    5    6    7    8    9
                ─    ─    ─    ─    ─    ─    ─    ─    ─    ─
    encoded:    0    0    0    0    0    0    0    0    1    0
                                                       ↑
-                                        the ONE marks "this is an 8"
+                                      this 1 means "this is an 8"
 ```
 
-**Other examples:**
+**More examples:**
 
 ```
    the digit 0  →  1 0 0 0 0 0 0 0 0 0   ← first slot
@@ -1868,156 +1865,155 @@ Recognising handwritten digits **0–9**. The image shows an **8**:
    the digit 8  →  0 0 0 0 0 0 0 0 1 0   ← ninth slot
 ```
 
-> 📌 **Counting starts at 0**, so the digit `8` lands in the **ninth slot**. Exactly one `1`, everything else `0` — hence "one hot".
+> 📌 **Counting starts at 0.** So the digit `8` goes in the **ninth slot**. There is exactly one `1` and the rest are `0`. That is why it is called "one hot".
 
 ### 🔑 Why deep learning needs this
 
-> **Neurons are either activated or not — on or off.**
+> **A neuron is either on or off.**
 
-You **cannot** feed the number `8` into an input neuron and expect it to mean "the category eight". The model would treat 8 as *bigger than* 1, implying an ordering that doesn't exist between categories.
+You **cannot** feed the number `8` into a neuron and expect it to mean "the category eight". The model would think 8 is *bigger than* 1. But categories have no order. 8 is not bigger than 1 when they are just names.
 
-> **So one label becomes ten input neurons, and exactly one of them fires.**
+> **So one label becomes ten slots, and exactly one of them is on.**
 
 ---
 
 ## 10.4 ⭐ Scaling and normalising
 
-> **Most models need their features scaled to comparable ranges.** Many also prefer data **normally distributed around zero** — especially **deep learning / neural networks**.
+> **Most models need their features to be in similar number ranges.** Many also prefer the data to be **spread around zero**, especially **neural networks**.
 
-### 🚨 Why it matters — the magnitude problem
+### 🚨 Why it matters. The size problem
 
-**Predicting something from `income` and `age`:**
+**You want to predict something using `income` and `age`:**
 
 ```
-   income:  50,000      ← huge numbers
-   age:     30          ← small numbers
+   income:  50,000      ← very big numbers
+   age:     30          ← very small numbers
 ```
 
-Without scaling, **income dominates the model purely because its numbers are bigger** — not because it's more important. The model becomes badly skewed.
+Without scaling, **income controls the model just because its numbers are bigger**. Not because it matters more. The model ends up wrong.
 
-**After scaling both to a comparable range (say 0–1), each feature gets to matter on its merits.**
+**After you scale both to the same range, say 0 to 1**, each feature counts on its own merit.
 
-### Who cares and who doesn't
+### Which models care?
 
-| Model type | Sensitive to scale? |
+| Model type | Does it care about scale? |
 |---|---|
-| Neural networks / deep learning | ✅ **Very** |
-| Most algorithms | ✅ Yes |
-| 📌 **Decision trees** | ❌ **Not really** — a known exception |
+| Neural networks and deep learning | ✅ **Very much** |
+| Most other algorithms | ✅ Yes |
+| 📌 **Decision trees** | ❌ **Not really.** This is a known exception |
 
-### Tooling
+### The tool
 
-**scikit-learn's preprocessing module** — **`MinMaxScaler`** does it for you in one line.
+**scikit-learn has a preprocessing module.** **`MinMaxScaler`** does the scaling for you in one line.
 
-### 🚨 The trap: remember to scale back
+### 🚨 The trap: scale the answer back
 
-> **If your model predicts a *number* (not a category), you must apply the scaling in REVERSE to the output.**
+> **If your model predicts a *number*, and not a category, you must undo the scaling on the output.**
 
 ```
    income 50,000  ──scale──→  0.62  ──→  MODEL  ──→  0.71
                                                       │
-                                              ⚠️ this is NOT a salary
+                                           ⚠️ this is NOT a salary
                                                       │
-                                           ──inverse scale──→  57,000 ✅
+                                           ──undo the scaling──→  57,000 ✅
 ```
 
-> **Forget this and your predictions are meaningless numbers between 0 and 1.**
+> **If you forget this, your predictions are meaningless numbers between 0 and 1.**
 
 ---
 
 ## 10.5 Shuffling
 
-> **Randomise the order of your training data.**
+> **Mix up the order of your training data.**
 
 ### Why
 
-> **The order in which data was collected can leave a residual signal in it** — and the model will pick up on that accidental pattern.
+> **The order in which the data was collected can leave a hidden pattern in it.** The model will find that pattern and learn it by mistake.
 
-**Example:** if your dataset was collected store-by-store, and store A was recorded first, then "early rows" secretly means "store A". The model may learn the collection order instead of anything real.
+**Example:** your data was collected one store at a time, and store A was recorded first. Then "early rows" secretly means "store A". The model may learn the collection order instead of anything useful.
 
-> 💡 **The instructor's point: there are many stories of a model giving terrible results, and *just shuffling the input* fixing it.** Cheap to do, easy to forget.
+> 💡 **The instructor's point:** there are many stories of a model giving terrible results, and **just shuffling the data** fixed it. It is cheap to do and easy to forget.
 
 ---
 
-## 10.6 ⚠️ Where the lecture oversimplifies
+## 10.6 ⚠️ Where the lecture is not exactly right
 
-Three clarifications. **Answer the exam as taught.**
+Three points. **Answer the exam the way he teaches it.**
 
 **1. One-hot labels go to the OUTPUT layer, not the input neurons.**
 
-The lecture says the one-hot label "is going to be fed into ten different **input** neurons." For handwriting recognition that's backwards:
+The lecture says the one-hot label "is going to be fed into ten different **input** neurons". For handwriting recognition that is the wrong way round:
 
 ```
-   INPUT layer    ← the image pixels (784 neurons for 28×28 MNIST)
+   INPUT layer    ← the pixels of the image (784 for a 28×28 picture)
         ↓
    hidden layers
         ↓
-   OUTPUT layer   ← 10 neurons, one per digit — THIS is where
-                    the one-hot label is compared against
+   OUTPUT layer   ← 10 neurons, one for each digit. THIS is where
+                    the one-hot label is compared
 ```
 
-> **The label is the thing being predicted**, so it belongs at the output. One-hot encoding *is* used on input features too — just for **categorical input columns** like `city` or `payment_type`, not for the label.
+> **The label is the thing you are trying to predict**, so it belongs at the output. One-hot encoding *is* used on inputs as well. But that is for **category columns** like `city` or `payment_type`, not for the label.
 >
-> 📌 The *mechanism* he describes (one slot per category, exactly one `1`) is completely correct. Only the placement is off.
+> 📌 The *method* he describes is completely correct: one slot per category, exactly one `1`. Only the position in the network is wrong.
 
-**2. MinMaxScaler does not give you "normally distributed around zero".**
+**2. MinMaxScaler does not give you data "spread around zero".**
 
-The lecture mentions both ideas together, but they're two different transforms:
+The lecture puts both ideas together, but they are two different tools:
 
-| Tool | Output | Use when |
+| Tool | What you get | Use it when |
 |---|---|---|
-| **`MinMaxScaler`** | Squeezes into **[0, 1]** | You want a bounded range |
-| **`StandardScaler`** | **Mean 0, standard deviation 1** | 🔑 This is the "centred around zero" one |
+| **`MinMaxScaler`** | Everything squeezed into **0 to 1** | You want a fixed range |
+| **`StandardScaler`** | **Mean of 0, standard deviation of 1** | 🔑 This is the "around zero" one |
 
-> 🚨 **And neither one changes the *shape* of your distribution.** Scaling moves and stretches the data; it cannot turn a skewed distribution into a normal one. For that you need a **transform** (log, Box-Cox, `QuantileTransformer`) — section 10.2, not 10.4. The lecture blurs scaling and normalising into one idea; they're related but distinct.
+> 🚨 **And neither tool changes the *shape* of your data.** Scaling only moves and stretches the numbers. It cannot turn uneven data into evenly spread data. For that you need a **transform**, like log or Box-Cox. That is section 10.2, not 10.4. The lecture treats scaling and normalising as one idea. They are related, but they are not the same.
 
-**3. One-hot encoding runs straight into the curse of dimensionality.**
+**3. One-hot encoding can cause the curse of dimensionality.**
 
-Ten digits is fine. But one-hot encoding a column with **50,000 distinct product IDs creates 50,000 columns** — exactly the sparse, high-dimensional problem from Part 4.
+Ten digits is fine. But if you one-hot encode a column with **50,000 different product IDs, you create 50,000 columns**. That is exactly the sparse, high dimension problem from Part 4.
 
-> **What's used instead for high-cardinality categories: embeddings** — a learned dense vector of maybe 50 dimensions instead of 50,000 sparse ones. (The same YouTube paper he cites uses embeddings heavily.) Not needed for the exam, but it's why one-hot isn't the universal answer in real systems.
+> **What real systems use instead: embeddings.** An embedding is a learned list of maybe 50 numbers, instead of 50,000 mostly empty columns. The same YouTube paper he mentions uses embeddings a lot. You do not need this for the exam. But it explains why one-hot is not always the answer.
 
 ---
 
 ## 10.7 Quick decision guide
 
 ```
-  Situation                                     →  Technique
+  Situation                                     →  Tool
   ────────────────────────────────────────────────────────────────────
-  Numbers → categories, by range                →  binning
-  Need EQUAL numbers of samples per bin         →  ⭐ quantile binning
-  Imprecise measurements                        →  binning (the legitimate reason)
-  Exponential / skewed feature                  →  log transform
-  Suspect non-linear trends                     →  add x² and √x as NEW features
-  Category fed into a neural network            →  ⭐⭐ one-hot encoding
-  Features have wildly different magnitudes     →  scale / normalise (MinMaxScaler)
-  Model predicts a number, output looks wrong   →  🚨 you forgot to inverse-scale
-  Model performs oddly for no clear reason      →  shuffle the training data
-  Using decision trees                          →  scaling matters much less
+  Turn numbers into categories, by range        →  binning
+  Need the SAME number of rows in each group    →  ⭐ quantile binning
+  Measurements are not precise                  →  binning (the good reason)
+  A feature that grows very fast                →  log transform
+  You think there are curved trends             →  add x² and √x as NEW features
+  A category going into a neural network        →  ⭐⭐ one-hot encoding
+  Features have very different number sizes     →  scale them (MinMaxScaler)
+  Model predicts a number, output looks wrong   →  🚨 you forgot to undo the scaling
+  Model behaves oddly for no clear reason       →  shuffle the training data
+  You are using decision trees                  →  scaling matters much less
 ```
 
-## 10.8 Relevance for an AI-oriented DevOps engineer
+## 10.8 What matters for an AI focused DevOps engineer
 
 | | |
 |---|---|
-| 🛠️ **Job** | **Scaling is a classic production bug source.** The scaler fitted at training time must be **saved and reused at inference** — if training and serving scale differently, predictions silently go wrong. That's *train/serve skew*, and it's an artefact-versioning problem: exactly your territory |
-| 🛠️ **Job** | 🚨 **The inverse-scaling trap is a real incident pattern** — a model "works" but returns values between 0 and 1 because the reverse transform was dropped from the serving path |
-| 🛠️ **Job** | **Shuffling belongs in the pipeline**, and ordering artefacts come from *how data was collected* — i.e. from your ingestion design |
-| 🧠 **Context** | Knowing **why** one-hot encoding exists (neurons are on/off; `8` isn't "greater than" `1` as a category) so preprocessing steps in a pipeline aren't a black box to you |
-| 📝 **Exam** | **One-hot encoding** (he flags it explicitly), **quantile binning = equal-sized bins**, and **decision trees being the scale-insensitive exception** |
+| 🛠️ **Job** | **Scaling causes real production bugs.** The scaler used during training must be **saved and used again at inference time**. If training and serving scale differently, the predictions go wrong and nothing shows an error. This is called *train/serve skew*. It is really a versioning problem, which is your area |
+| 🛠️ **Job** | 🚨 **Forgetting to undo the scaling is a real incident.** The model "works", but it returns values between 0 and 1, because the reverse step was left out of the serving code |
+| 🛠️ **Job** | **Shuffling belongs in the pipeline.** Hidden order patterns come from *how the data was collected*, which comes from your ingestion design |
+| 🧠 **Context** | Understand **why** one-hot encoding exists. Neurons are on or off, and `8` is not "bigger than" `1` when they are categories. Then the preparation steps in someone's pipeline are not a mystery to you |
+| 📝 **Exam** | **One-hot encoding**, which he points at directly. **Quantile binning gives equal sized groups.** And **decision trees are the exception that does not care about scale** |
 
 ---
 ---
-
 # 11. Tokenization & Text Preprocessing for AI
 
-> **This lecture shifts from classic ML to AI/LLM engineering.** Same underlying idea as Part 10's encoding — models need numbers, not words — but the mechanics are different.
+> **This lecture moves from classic machine learning to AI and LLM work.** The basic idea is the same as the encoding in Part 10. Models need numbers, not words. But the method is different.
 
 ## 11.1 What tokenization is
 
-> **Tokenization = converting text into numbers a model can process.**
+> **Tokenization means turning text into numbers that a model can work with.**
 
-Under the hood, models do maths. They cannot operate on the word `"patient"`. So natural language has to become numbers first.
+Inside, models only do maths. They cannot work with the word `"patient"`. So normal language has to become numbers first.
 
 ```
    "Patient shows signs of afib"
@@ -2025,115 +2021,115 @@ Under the hood, models do maths. They cannot operate on the word `"patient"`. So
               ▼  TOKENIZER
    ["Patient", " shows", " signs", " of", " a", "fib"]
               │
-              ▼  each token → an ID
-   [34958, 2342, 11021, 315, 264, random]
+              ▼  each token gets an ID number
+   [34958, 2342, 11021, 315, 264, 20716]
               │
-              ▼  each ID → an EMBEDDING VECTOR
+              ▼  each ID becomes an EMBEDDING VECTOR
    [[0.21, -0.88, …], [0.04, 0.33, …], …]
-       ↑ a vector that encodes the token's MEANING
+       ↑ a list of numbers that holds the MEANING of that token
 ```
 
 ## 11.2 ⭐ Tokens are NOT words
 
-**This is the core point of the lecture.**
+**This is the main point of the lecture.**
 
-> **A token can be a whole word, part of a word (a subword), a phrase, or a model-specific unit.**
+> **A token can be a whole word, part of a word (a subword), a phrase, or a unit that only that model uses.**
 
-What matters is **the meaning carried by that word or subword**.
+What matters is **the meaning held by that word or part of a word**.
 
 ### The `afib` example
 
-In the lecture's sentence, most words map one-to-one — but **`afib` was split into `a` + `fib`**.
+In the lecture's sentence, most words became one token each. But **`afib` was split into `a` and `fib`**.
 
 ```
-   intended:   afib  = atrial fibrillation (one medical concept)
-   tokenized:  "a"   + "fib"   ← two tokens, each with unrelated meanings
+   what it means:  afib  = atrial fibrillation, one medical condition
+   what we got:    "a" + "fib"   ← two tokens, with unrelated meanings
 ```
 
-> **Why that's a problem:** `a` and `fib` have their own meanings. Splitting a specialised medical term this way can dilute the concept the model is supposed to learn. Ideally **`afib` would be its own token**.
+> **Why this is a problem:** `a` and `fib` have their own meanings. Splitting a medical term this way can weaken the idea the model should learn. Ideally **`afib` would be one token on its own**.
 
-> 🧠 **This is why domain-specific tokenizers exist.** A general tokenizer trained on web text has never seen enough medical jargon to give it dedicated tokens.
+> 🧠 **This is why tokenizers for a specific subject exist.** A general tokenizer was trained on web text. It has not seen enough medical words to give them their own tokens.
 
 ## 11.3 ⭐ Why your choice of tokenizer matters
 
-| Consequence | Detail |
+| Result | Detail |
 |---|---|
-| **Model behaviour changes** | Different tokenizers split text differently, which changes what the model sees |
-| 💰 **Token count changes** | 🔑 **You are usually billed per token.** A tokenizer that splits your text more aggressively costs more money for the same content |
+| **The model behaves differently** | Different tokenizers split text in different ways, so the model sees something different |
+| 💰 **The token count changes** | 🔑 **You usually pay per token.** A tokenizer that splits text more costs you more money for the same text |
 
-> 🔑 **The exam-worthy sentence: the tokenizer you choose affects both model behaviour and cost.**
+> 🔑 **The sentence worth remembering for the exam: your choice of tokenizer affects both how the model behaves and how much it costs.**
 
-**Rough rule of thumb for English:** ~**1 token ≈ 0.75 words ≈ 4 characters**. Code, non-English text and rare jargon tokenize far less efficiently.
+**A rough guide for English:** **1 token is about 0.75 words, or about 4 letters**. Code, other languages and rare technical words use up many more tokens.
 
 ---
 
-## 11.4 Text normalisation and cleaning
+## 11.4 Cleaning up the text
 
-The usual text-processing hygiene, plus one item specific to AI:
+The normal text cleaning steps, plus one that is special to AI:
 
 | Step | What and why |
 |---|---|
-| **Lowercase** | Normalise case so `Patient` and `patient` aren't treated as unrelated |
-| **Remove/handle unwanted characters** | Stray markup, control characters, encoding junk |
-| ⭐ **Filter out irrelevant text** | **The AI-specific one** — see below |
+| **Make it lowercase** | So `Patient` and `patient` are not treated as two different words |
+| **Remove unwanted characters** | Leftover markup, control characters, broken characters |
+| ⭐ **Remove text that is not relevant** | **This is the AI specific one.** See below |
 
-### 🔑 Why filtering irrelevant text matters so much for AI
+### 🔑 Why removing irrelevant text matters so much for AI
 
-> **Don't clutter the context with things that aren't relevant to the task.** Irrelevant content **confuses the model and throws it off.**
+> **Do not fill the context with things that have nothing to do with the task.** Irrelevant text **confuses the model and leads it off track.**
 
-This is different from classic ML, where extra text is mostly noise. With an LLM, irrelevant context **actively degrades the answer** — and you're **paying for every token of it**.
+This is different from classic machine learning, where extra text is mostly just noise. With an LLM, irrelevant text **makes the answer worse**. And you **pay for every token of it**.
 
-## 11.5 Domain-specific work
+## 11.5 Work for your own subject area
 
-| Action | Why |
+| What to do | Why |
 |---|---|
-| **Add training examples for domain quirks** | Specific technology, specific phrasings, specific scenarios your domain uses |
-| **Represent underrepresented cases properly** | 🧠 **Same principle as Part 8's unbalanced data** — rare cases need enough representation to be learned |
+| **Add training examples for your subject** | Your own technology, your own way of saying things, your own situations |
+| **Make sure rare cases appear enough** | 🧠 **This is the same idea as unbalanced data in Part 8.** Rare cases need enough examples before a model can learn them |
 
-> ⭐ **The goal, stated plainly: make the training data representative and useful WITHOUT changing its intended meaning.**
+> ⭐ **The goal in one line: make the training data a fair and useful sample, WITHOUT changing what it means.**
 
-That's the balance — normalise it, cut it down to what's needed, tokenize it correctly, **but don't alter what it means**.
+That is the balance. Clean it, cut it down to what you need, tokenize it properly, **but do not change the meaning**.
 
-## 11.6 How you actually do it on AWS
+## 11.6 How you do this on AWS
 
 | Option | Notes |
 |---|---|
-| **The model does it for you** | Most AI models tokenize under the hood — you often don't touch it |
-| **SageMaker Data Wrangler** | 🔑 **Has its own tokenization feature**, plus all the custom transforms from Parts 7–10 |
+| **The model does it for you** | Most AI models tokenize inside, so you often do not touch it |
+| **SageMaker Data Wrangler** | 🔑 **It has its own tokenization feature**, plus all the other transforms from Parts 7 to 10 |
 
-> 📌 **The instructor's note on exam scope: "the exam is only going to care about the concepts, not the actual console steps."** The SageMaker UI changes often, so memorising click paths is wasted effort.
+> 📌 **What the instructor says about the exam: "the exam is only going to care about the concepts, not the actual console steps."** The SageMaker screens change often, so learning the click steps is a waste of time.
 
 ---
 
-## 11.7 ⚠️ Where the lecture oversimplifies
+## 11.7 ⚠️ Where the lecture is not exactly right
 
-**1. Don't lowercase text for modern LLMs.**
+**1. Do not make text lowercase for modern LLMs.**
 
-Lowercasing is standard advice for **classic NLP** (TF-IDF, bag-of-words — Part 5). For modern transformer models it's usually **wrong**:
+Making text lowercase is normal advice for **classic NLP**, like TF-IDF and bag of words in Part 5. For modern models it is usually **wrong**:
 
-- Case carries real meaning: **`US` vs `us`**, **`Apple` vs `apple`**, acronyms, proper nouns
-- Modern tokenizers are **case-aware** and were **trained on mixed-case text**. Feeding them lowercase input creates a mismatch with their training
+- Capital letters carry real meaning. **`US` and `us`** are different. **`Apple` and `apple`** are different. Short forms and names need capitals
+- Modern tokenizers **know about capital letters** and were **trained on normal mixed text**. If you send only lowercase, it does not match what they were trained on
 
 ```
-   bert-base-UNCASED   → lowercases for you (older style)
-   bert-base-CASED, GPT, Llama, Claude → case-sensitive, leave text alone
+   bert-base-UNCASED   → it lowercases for you (an older style)
+   bert-base-CASED, GPT, Llama, Claude → they care about capitals, so leave the text alone
 ```
 
-> 📌 **For the exam, "normalise to lowercase" is the expected answer.** In real AI work, don't do it unless your model is an uncased one.
+> 📌 **For the exam, "make it lowercase" is the expected answer.** In real AI work, do not do it unless your model is an uncased one.
 
-**2. The `afib` split isn't really a "tokenization error" you go back and fix.**
+**2. The `afib` split is not really an error you go back and fix.**
 
-The lecture frames it as a mistake to correct. More accurately, it's **inherent to subword tokenization** — that's the design, and it's what lets a fixed vocabulary handle words it has never seen.
+The lecture calls it a mistake to correct. In truth it is **how subword tokenization is designed to work**. That design is what lets a fixed list of tokens handle words it has never seen before.
 
-**It's also not usually fixable in place.** Your real options:
+**And you usually cannot fix one split by hand.** Your real options are:
 
-| Option | Reality |
+| Option | What really happens |
 |---|---|
-| Add `afib` to the vocabulary | Requires **resizing embeddings and further training** — the new token starts meaningless |
-| Use a **domain-adapted model** | e.g. a clinical/biomedical model whose tokenizer already knows medical terms. **Usually the right answer** |
-| Do nothing | Often fine — the model can learn `af` + `##ib` in context from enough examples |
+| Add `afib` to the token list | You must **make the embedding layer bigger and train more.** The new token starts out meaning nothing |
+| Use a **model built for your subject** | For example a medical model whose tokenizer already knows these words. **This is usually the right answer** |
+| Do nothing | Often fine. With enough examples, the model can learn `af` + `##ib` from the words around it |
 
-> 🔑 **The lecture's underlying point stands: tokenization quality matters, and domain jargon is where general tokenizers struggle.** Just don't expect to "fix" individual splits by hand.
+> 🔑 **His main point is still correct: tokenization quality matters, and special subject words are where general tokenizers do badly.** Just do not expect to fix single splits by hand.
 
 ---
 
@@ -2142,28 +2138,214 @@ The lecture frames it as a mistake to correct. More accurately, it's **inherent 
 ```
   Situation                                      →  Answer
   ───────────────────────────────────────────────────────────────────
-  Converting text into something a model reads   →  tokenization
-  A token is…                                    →  a word, SUBWORD, or phrase
+  Turning text into something a model can read   →  tokenization
+  A token is…                                    →  a word, a SUBWORD, or a phrase
   Tokens become…                                 →  embedding vectors (meaning)
-  Costs went up without more content             →  tokenizer choice / token count
-  Domain jargon splitting badly                  →  domain-specific tokenizer/model
-  Irrelevant text in the prompt                  →  filter it — confuses AI AND costs money
-  Rare scenarios handled badly                   →  add representative training examples
-  AWS tool for tokenization + transforms         →  ⭐ SageMaker Data Wrangler
+  The bill went up but the content did not       →  the tokenizer, or the token count
+  Subject words are being split badly            →  use a tokenizer or model for that subject
+  Irrelevant text in the prompt                  →  remove it. It confuses AI AND costs money
+  Rare cases handled badly                       →  add more examples of them
+  AWS tool for tokenization and transforms       →  ⭐ SageMaker Data Wrangler
 ```
 
-## 11.9 Relevance for an AI-oriented DevOps engineer
+## 11.9 What matters for an AI focused DevOps engineer
 
-> **This is the most career-relevant lecture in Section 3 for you.** Tokens are the unit of cost, the unit of latency and the unit of capacity in every LLM system you will operate.
+> **This is the most useful lecture in Section 3 for your career.** Tokens are the unit of cost, the unit of speed and the unit of capacity in every LLM system you will run.
 
 | | |
 |---|---|
-| 🛠️ **Job** | 💰 **Tokens are your billing metric.** Cost forecasting, per-team budgets, rate limits and quota alerts are all token-denominated. "Why did our Bedrock bill double?" is a question that lands on your desk, and the answer is often prompt bloat or a tokenizer change |
-| 🛠️ **Job** | **Tokens are your capacity metric.** Context windows are measured in tokens, so request validation, truncation strategy and chunk sizing for RAG are all token budgeting — a sizing problem, like memory limits on a pod |
-| 🛠️ **Job** | **Count tokens before you send, not after.** A request that exceeds the context window fails at the provider; validating locally with the right tokenizer turns a paid failure into a cheap one |
-| 🛠️ **Job** | **The tokenizer is a versioned artefact**, like the scaler in Part 10. Change the model and the tokenizer changes with it — token counts, costs and truncation behaviour all shift. That belongs in your release notes |
-| 🧠 **Context** | Knowing tokens ≠ words explains why non-English text and code cost disproportionately more, and why "limit it to 500 words" is not the same instruction as "limit it to 500 tokens" |
-| 📝 **Exam** | **Tokens can be words, subwords or phrases**; **tokens become embeddings**; **tokenizer choice affects behaviour and cost**; **SageMaker Data Wrangler does tokenization**. Concepts only — no console steps |
+| 🛠️ **Job** | 💰 **Tokens are what you get billed for.** Cost planning, team budgets, rate limits and quota alerts are all counted in tokens. "Why did our Bedrock bill double?" is a question that comes to you. The answer is often a bigger prompt or a changed tokenizer |
+| 🛠️ **Job** | **Tokens are also your capacity limit.** Context windows are measured in tokens. So checking requests, cutting them short, and choosing chunk sizes for RAG are all token budgeting. It is a sizing job, like setting memory limits on a pod |
+| 🛠️ **Job** | **Count the tokens before you send the request, not after.** A request that is too big fails at the provider. Checking it locally with the right tokenizer turns a paid failure into a free one |
+| 🛠️ **Job** | **The tokenizer is a versioned artefact**, like the scaler in Part 10. Change the model and the tokenizer changes too. Token counts, costs and cut-off behaviour all change with it. Put that in your release notes |
+| 🧠 **Context** | Knowing that tokens are not words explains why other languages and code cost more. It also explains why "keep it to 500 words" is not the same as "keep it to 500 tokens" |
+| 📝 **Exam** | **Tokens can be words, subwords or phrases.** **Tokens become embeddings.** **The tokenizer affects behaviour and cost.** **SageMaker Data Wrangler does tokenization.** Concepts only, no console steps |
+
+---
+---
+# 12. Data Masking and Anonymization
+
+> ⚠️ **This lecture is from the security section of the course.** The instructor says the course has covered it before, and he is going over it again because the exam expects you to know it.
+
+## 12.1 What problem are we solving?
+
+You have **sensitive data**. The most common type is **PII, which means Personally Identifiable Information**. It is data that can identify a real person.
+
+Examples: credit card numbers, national ID numbers, passwords, phone numbers, email addresses.
+
+> **The goal: let people use the data, without letting them see the sensitive part.**
+
+There are two main ways to do this. **Masking** and **anonymization**.
+
+---
+
+## 12.2 Masking. Hide part of the value
+
+> **Masking means covering up part of the data so you cannot read it.**
+
+You have seen this many times already:
+
+```
+   Credit card on your bill:   **** **** **** 4829
+                               ↑ hidden        ↑ last 4 digits kept
+
+   National ID number:         *** ** 1234
+
+   A password as you type it:  ••••••••
+```
+
+**Why keep the last four digits?** So you can still tell which card it is, but a person who steals the bill **cannot use the number**.
+
+### Where AWS does this for you
+
+| Service | What it offers |
+|---|---|
+| **AWS Glue DataBrew** | Built-in masking |
+| **Amazon Redshift** | Built-in masking, using a masking policy |
+
+### The Redshift example he shows
+
+```sql
+CREATE MASKING POLICY mask_credit_card_full
+WITH (credit_card VARCHAR(256))
+USING ('000000XXXX0000'::TEXT);
+```
+
+Reading it line by line:
+
+| Part | Meaning |
+|---|---|
+| `CREATE MASKING POLICY` | Make a new masking rule in Redshift |
+| `mask_credit_card_full` | The name you give the rule |
+| `WITH (credit_card VARCHAR(256))` | The column this rule applies to, and its type |
+| `USING (...)` | What to show instead of the real value |
+
+> 📌 **The instructor says directly: you will not need to remember this SQL for the exam.** Just know that **Redshift and Glue DataBrew can mask data for you**.
+
+---
+
+## 12.3 Anonymization. Replace the value completely
+
+> **Anonymization means replacing the data with something that cannot be traced back to the person it came from.**
+
+Masking hides part of a value. Anonymization replaces the whole thing. Here are four ways to do it.
+
+### ① Random replacement
+
+Put random data in place of the real value. The credit card number becomes a made-up number.
+
+### ② Shuffling
+
+Mix up the values **inside one column**, so they no longer match the right person.
+
+```
+   BEFORE                          AFTER SHUFFLING
+   Name      Card                  Name      Card
+   ──────────────────              ──────────────────
+   Sachin    1111                  Sachin    3333
+   Priya     2222                  Priya     1111
+   Rahul     3333                  Rahul     2222
+
+   The real card numbers are all still there.
+   But nobody is connected to their own card any more.
+```
+
+### ③ Encryption
+
+Lock the value using a key. There are two kinds:
+
+| Type | What happens | What it means |
+|---|---|---|
+| **Deterministic** | The same input **always** gives the **same** output | You can still match rows and join tables |
+| **Probabilistic** | The same input gives a **different** output each time | Safer, but you cannot match rows any more |
+
+### ④ Hashing
+
+Run the value through a **hash function**. A hash function turns any text into a fixed scrambled value.
+
+> 📌 **One point the instructor makes:** two different inputs can sometimes produce the **same hash**. This is called a collision. He says this actually **makes the data more anonymous**, because you can no longer be sure which input produced it.
+
+---
+
+## 12.4 🏆 The best answer: do not keep it at all
+
+> **If you do not need the credit card numbers or the passwords, do not take them.**
+
+```
+   Option 1:  Delete the sensitive column during your ETL job
+   Option 2:  Never import it in the first place   ← even better
+```
+
+> 🔑 **His closing line, and the one to remember: the safest way to handle personal data is to not have it in the first place.**
+
+If the data is not in your system, it cannot leak, it cannot be stolen, and you do not have to protect it.
+
+---
+
+## 12.5 ⚠️ Where the lecture is not exactly right
+
+**1. Hashing alone is weak for credit cards and ID numbers.**
+
+The lecture suggests hashing makes data anonymous. For most PII it does not, and this matters in real work.
+
+**The reason:** a hash always gives the same output for the same input. So an attacker can simply **try every possible value** and compare the hashes.
+
+```
+   A 16 digit card number has a limited set of possible values.
+   A computer can hash all of them and build a lookup table.
+   Then your "anonymous" hash is matched back to the real number.
+```
+
+| Method | Is it safe for PII? |
+|---|---|
+| Plain hash | ❌ No. An attacker can guess every value |
+| **Salted hash** | ✅ Better. A random value is added before hashing |
+| **Tokenization** | ✅ Best. The real value is stored in a separate secure vault, and your data holds only a random token |
+
+> 📌 **For the exam, "hashing" is still a listed anonymization method.** In real work, do not use a plain hash on card numbers or ID numbers.
+
+**2. Deterministic encryption leaks information.**
+
+The lecture presents deterministic and probabilistic as a simple choice. There is a cost to deterministic encryption:
+
+> **If the same input always gives the same output, then anyone can see which rows share a value**, even without the key. If one value appears far more often than the others, it is often possible to guess what it is.
+
+Use deterministic encryption only when you really need to join or match the rows.
+
+**3. Creating a Redshift masking policy is not enough on its own.**
+
+`CREATE MASKING POLICY` only defines the rule. You must then **attach it** to a table and to the users or roles it applies to. Until you attach it, nothing is masked.
+
+> 📌 Not exam material, since he says the syntax is not tested. But it matters if you ever set this up.
+
+---
+
+## 12.6 Quick decision guide
+
+```
+  Situation                                      →  Answer
+  ───────────────────────────────────────────────────────────────────
+  Show part of a value, hide the rest            →  masking
+  AWS services with built-in masking             →  ⭐ Glue DataBrew and Redshift
+  Replace the value so it cannot be traced       →  anonymization
+  Break the link between person and value        →  shuffling the column
+  Same input must give the same output           →  deterministic encryption
+  Safest encryption, no matching needed          →  probabilistic encryption
+  You do not need the sensitive data at all      →  🏆 delete it, or never import it
+```
+
+## 12.7 What matters for an AI focused DevOps engineer
+
+> **This is the most directly useful lecture in these notes for your day job.** Handling personal data is a platform job, not a data science job.
+
+| | |
+|---|---|
+| 🛠️ **Job** | 🏆 **"Do not collect it" is a design rule you can enforce.** This is called **data minimisation**. It is the strongest control you have, and it is decided in the pipeline, which is your area |
+| 🛠️ **Job** | 🚨 **PII in logs is the most common leak.** A card number masked in the database but printed in an application log is still a leak. Log scrubbing belongs in your logging setup |
+| 🛠️ **Job** | **Masking belongs at the source, not in the application.** If every service has to remember to mask, one of them will forget. Redshift and DataBrew masking apply the rule in one place |
+| 🛠️ **Job** | **Non-production environments are the usual problem.** Copying production data into a test cluster copies the PII too. Anonymise or shuffle it during the copy |
+| 🧠 **Context** | Know the difference: **masking hides part of a value. Anonymization removes the link to the person.** Also know that **deterministic encryption lets you join rows, probabilistic does not.** That trade-off decides what the data team can still do with the data |
+| 📝 **Exam** | **Glue DataBrew and Redshift both support masking.** The four anonymization methods: **random replacement, shuffling, encryption (deterministic or probabilistic), and hashing.** And the best answer is usually **do not store it at all** |
 
 ---
 ---
@@ -2171,166 +2353,177 @@ The lecture frames it as a mistake to correct. More accurately, it's **inherent 
 ## Things to note (Section 3 exam traps)
 
 **Amazon EMR**
-- EMR = **managed Hadoop on EC2**, but what matters is what runs on top: **Spark, HBase, Presto, Flink, Hive**.
-- **ML relevance:** use EMR when a dataset is **too big to prepare on one machine** — it distributes preprocessing across a cluster before training.
-- **Three node types:** Master (coordinates, always exactly one), Core (**tasks + HDFS storage**), Task (**tasks only, no storage, optional**).
-- 🔑 **Task nodes = the Spot instance answer.** They hold no HDFS data, so removing them is harmless. Cue: "reduce cost of extra compute capacity".
-- A **single-node cluster** (master only) is valid.
-- **Transient = auto-terminates after defined steps (saves money).** **Long-running = manual termination, for ad-hoc work.**
-- 🔑 **EMRFS lets you use S3 in place of HDFS.** This is *the* EMR storage fact.
-- **HDFS is faster but ephemeral** — terminating the cluster destroys the data. **S3/EMRFS persists.**
-- **HDFS default block size = 128 MB.**
-- EMR **auto-replaces a failed core node**; you can **resize core nodes on a running cluster**.
-- Billing = **per hour + EC2 charges underneath**.
-- Compare with **AWS Glue**: Glue is **serverless** and the answer for *"least operational overhead"*. EMR is the answer when you need **control, specific frameworks (Spark/Hive/Presto/HBase), or Spot-based cost savings at scale**.
+- EMR is **managed Hadoop running on EC2**. But what matters is what runs on top: **Spark, HBase, Presto, Flink, Hive**.
+- **Why it matters for ML:** use EMR when the data is **too big to prepare on one machine**. It spreads the preparation work across a cluster before training.
+- **Three node types:** Master (manages the others, always exactly one), Core (**runs tasks and stores HDFS data**), Task (**runs tasks only, stores nothing, optional**).
+- 🔑 **Task nodes are the Spot instance answer.** They hold no data, so losing one does no harm. Clue in the question: "reduce the cost of extra computing power".
+- A **single node cluster** with only a master is allowed.
+- **Transient cluster stops by itself after its steps finish, and saves money. Long-running cluster stops only when you stop it, and is for exploring data.**
+- 🔑 **EMRFS lets you use S3 instead of HDFS.** This is *the* EMR storage fact.
+- **HDFS is faster but temporary.** Shut down the cluster and the data is gone. **S3 and EMRFS keep the data.**
+- **The default HDFS block size is 128 MB.**
+- EMR **replaces a failed core node automatically.** You can **change the number of core nodes while the cluster is running**.
+- You pay **per hour, plus the EC2 cost underneath**.
+- Compare with **AWS Glue**: Glue is **serverless** and is the answer when a question says *"least operational overhead"*. EMR is the answer when you need **control, a specific tool (Spark, Hive, Presto, HBase), or big savings from Spot instances**.
 
 **EMR Serverless**
-- 🔑 The problem it solves: **you can't predict Spark capacity, and guessing too small makes jobs fail with out-of-memory halfway through.** EMR Serverless provisions it for you.
-- 🚨 **It does NOT stop you being billed for forgetting.** You must explicitly **delete the application** — an idle application still costs money. Very likely trap.
-- Lifecycle is **manual**: `create` → `start` → `stop` → **`delete`**. Nothing happens automatically.
-- It is **not fully serverless like Lambda** — you still configure executors, drivers and Spark parameters. What you *don't* know is **how many** nodes and **where** they are.
-- 🔑 **Spark adds 10% memory overhead** — request **at least 10% more memory** than the job needs. The instructor flagged this as exam-likely.
-- **Pre-initialized capacity** = a starting hint for demanding jobs. **Maximum capacity** = a safety net against runaway cost.
-- Needs **two IAM pieces**: the user (CLI) and a **job execution role** with access to S3 scripts/data, **Glue** (Spark SQL metadata) and **KMS**.
-- Runs in **one region, across multiple AZs**.
+- 🔑 The problem it solves: **you cannot guess how much Spark capacity you need, and if you guess too low the job runs out of memory and dies halfway through.** EMR Serverless works it out for you.
+- 🚨 **It does NOT protect you from forgetting.** You must **delete the application** yourself. An idle application still costs money. This is a very likely trap.
+- The steps are **all manual**: `create` → `start` → `stop` → **`delete`**. Nothing happens on its own.
+- It is **not fully serverless like Lambda.** You still set executors, drivers and Spark settings. What you *do not* know is **how many** machines there are and **where** they are.
+- 🔑 **Spark adds 10% extra memory.** Ask for **at least 10% more memory** than the job needs. The instructor says this could be on the exam.
+- **Pre-initialized capacity** is a starting hint for heavy jobs. **Maximum capacity** is a safety limit against runaway cost.
+- You need **two IAM things**: the user for the CLI, and a **job execution role** that can reach your S3 scripts and data, **Glue** for Spark SQL table information, and **KMS**.
+- It runs in **one region, across several availability zones**.
 - Scripts, data, output and logs all live in **S3**.
-- Force HTTPS to S3 with the **`aws:SecureTransport`** policy condition.
-- 📅 The lecture says **CLI only** — that was true at recording time but has since changed. Don't memorise it.
+- Force HTTPS to S3 using the **`aws:SecureTransport`** policy condition.
+- 📅 The lecture says **CLI only**. That was true when it was recorded, but it has changed. Do not memorise it.
 
 **EMR on EKS**
-- Run **Spark on Kubernetes (EKS)** without provisioning clusters, fully managed by EMR.
-- 🔑 The main advantage: **share resources between Spark and your other Kubernetes applications** → better hardware utilisation → **lower cost**.
-- Supports **multiple Spark versions side by side**.
-- EMR **packages the workload into a container**, deploys it on EKS, and manages **scaling, logging and monitoring**.
-- Cue: question mentions an **existing Kubernetes/EKS environment** + Spark → **EMR on EKS**.
+- Run **Spark on Kubernetes (EKS)** without building a cluster. EMR manages it all.
+- 🔑 The main benefit: **Spark shares resources with your other Kubernetes applications.** The hardware is used better, so **it costs less**.
+- It supports **several Spark versions at the same time**.
+- EMR **puts the work into a container**, deploys it on EKS, and handles **scaling, logging and monitoring**.
+- Clue: the question mentions an **existing Kubernetes or EKS setup** plus Spark → **EMR on EKS**.
 
 **Hadoop**
-- Hadoop = **HDFS + YARN + MapReduce**, on top of **Hadoop Core/Common**.
-- **YARN = Yet Another Resource Negotiator**, added in **Hadoop 2.0**. 🔑 It's what allows **frameworks other than MapReduce** (i.e. Spark) to run on Hadoop.
-- **Mapper = transform/extract. Reducer = aggregate/distil.** Don't swap them.
-- HDFS is good for **caching intermediate results** and **random I/O** workloads — and is still **ephemeral**.
-- **MapReduce is largely obsolete; Spark replaced it.**
+- Hadoop is **HDFS + YARN + MapReduce**, sitting on **Hadoop Core / Common**.
+- **YARN means Yet Another Resource Negotiator.** It came in **Hadoop 2.0**. 🔑 It is what lets **tools other than MapReduce**, such as Spark, run on Hadoop.
+- **Mapper changes and pulls out data. Reducer combines it.** Do not mix them up.
+- HDFS is good for **holding temporary results** and for jobs with **a lot of random reading and writing**. It is still **temporary**.
+- **MapReduce is mostly out of use now. Spark replaced it.**
 
 **Apache Spark**
-- 🔑 Spark is fast because of **in-memory caching** and a **Directed Acyclic Graph (DAG)** that schedules dependencies intelligently.
-- ⚠️ **Spark is NOT for OLTP or plain batch jobs.** Classic distractor.
-- APIs: **Java, Scala, Python, R**.
-- Architecture: **Driver program (SparkContext) → Cluster manager (YARN or Spark's own) → Executors on nodes.**
-- **RDD = Resilient Distributed Dataset**, the low-level structure. **DataFrames/Datasets have largely replaced RDDs** in modern Spark.
-- **Spark SQL** = up to **100× faster than MapReduce**, cost-based optimiser, columnar storage; reads **JDBC, ODBC, JSON, HDFS, Hive, ORC, Parquet**; can use **HiveQL**.
-- **Spark Streaming** uses **mini-batches**, so **the same code works for batch and streaming**. Structured Streaming = an **unbounded, ever-growing table** you query with **time windows**.
-- Spark Streaming ingests from **Kafka, Flume, HDFS, Twitter, ZeroMQ — and Kinesis** (via the **KCL**).
-- ⚠️ **GraphX = computer-science graphs (nodes/edges, social networks), NOT charts.** Charts are QuickSight.
+- 🔑 Spark is fast because it **keeps data in memory** and uses a **Directed Acyclic Graph (DAG)** to plan the steps in a smart order.
+- ⚠️ **Spark is NOT for OLTP or simple batch jobs.** This is a common wrong answer option.
+- Languages: **Java, Scala, Python, R**.
+- How it is built: **Driver program (SparkContext) → Cluster manager (YARN or Spark's own) → Executors on the machines.**
+- **RDD means Resilient Distributed Dataset.** It is the low level structure. **DataFrames and Datasets have mostly replaced RDDs** in modern Spark.
+- **Spark SQL** is up to **100 times faster than MapReduce**. It has a cost based optimiser and columnar storage. It reads **JDBC, ODBC, JSON, HDFS, Hive, ORC and Parquet**, and it can use **HiveQL**.
+- **Spark Streaming uses mini-batches**, so **the same code works for batch and for streaming**. Structured Streaming is **a table that never stops growing**, which you query using **time windows**.
+- Spark Streaming reads from **Kafka, Flume, HDFS, Twitter, ZeroMQ and Kinesis** (through the **KCL**).
+- ⚠️ **GraphX is about computer science graphs: points and the lines between them, like a social network. It is NOT about charts.** Charts are QuickSight.
 
 **Spark MLlib** ⭐
-- 🔑 The whole point: **ML algorithms reimplemented to run distributed across a cluster.** scikit-learn runs on **one machine**; MLlib runs on **many**.
-- Cue: **"train a model on a dataset too large for one machine"** → **Spark MLlib on EMR**.
-- Know the algorithm list: **logistic regression, Naïve Bayes, decision trees, regression, ALS (recommendations), K-Means, LDA (topic modelling), SVD, PCA**.
-- **ALS = the recommender.** **LDA = topic modelling.** These two pairings are commonly tested.
-- MLlib also provides **pipelines, feature transformation and persistence**.
-- **Spark integrates with SageMaker** (covered later in the course).
+- 🔑 The whole point: **machine learning algorithms rebuilt so they run across many machines.** scikit-learn runs on **one machine**. MLlib runs on **many**.
+- Clue: **"train a model on a dataset too large for one machine"** → **Spark MLlib on EMR**.
+- Know the list: **logistic regression, Naive Bayes, decision trees, regression, ALS (recommendations), K-Means, LDA (finding topics), SVD, PCA**.
+- **ALS is the recommender. LDA finds topics.** These two pairs are often tested.
+- MLlib also gives you **pipelines, feature transformation and saving models**.
+- **Spark works with SageMaker.** The course covers this later.
 
 **Feature Engineering** ⭐
-- **Feature = an attribute/column you train on.** Feature engineering = **select, transform, repair (missing data), and create** features.
-- 🔑 **More features is NOT better.** This is the **curse of dimensionality** — the single most testable idea here.
-- Two harms from too many dimensions: **① data becomes sparse** (points no longer sit near each other, so patterns vanish) and **② training cost explodes** (a neural net gets very wide and deep and struggles to converge).
-- Cue: **"high dimensionality" / "too many features" / "reduce dimensions"** → **PCA**.
-- 🔑 **PCA and K-Means are both UNSUPERVISED** — no labels needed. Expect this to be tested directly.
-- ⚠️ **PCA's output components are artificial and cannot be labelled.** They capture the essence of the original features, not any one of them.
-- PCA is the **principled** method; manual feature selection by domain knowledge is the **experience-based** one. Both are valid answers depending on wording.
-- Transformation cues: **different numeric ranges → scale/normalise**; **text/category → encode**; **skewed distribution → log transform**; **two related columns → combine into one** (reduces dimensionality).
-- Missing data handling is part of feature engineering and **directly affects model quality** — it is never "just drop the rows" by default.
-- 📌 The exam leans on this domain **deliberately**, to favour candidates with hands-on experience.
+- **A feature is a column you train on.** Feature engineering means **choosing, changing, repairing and creating** features.
+- 🔑 **More features is NOT better.** This is the **curse of dimensionality**, and it is the most testable idea here.
+- Too many dimensions cause two problems: **① the data becomes sparse**, so points are no longer near each other and patterns disappear, and **② training becomes very expensive**, because a neural network grows wide and deep and struggles to settle.
+- Clue: **"high dimensionality", "too many features", "reduce dimensions"** → **PCA**.
+- 🔑 **PCA and K-Means are both UNSUPERVISED.** No labels needed. Expect a direct question on this.
+- ⚠️ **PCA gives you made-up components that you cannot name.** They hold the meaning of the original features, but they are not any one of them.
+- PCA is the **mathematical** way. Choosing features yourself using subject knowledge is the **experience** way. Both can be right, depending on the wording.
+- Clues for changing data: **very different number ranges → scale them**. **Text or category → encode it**. **Very uneven numbers → log transform**. **Two related columns → combine them into one**, which also reduces dimensions.
+- Handling missing data is part of feature engineering and **directly affects model quality**. It is never just "delete the rows" by default.
+- 📌 The exam leans on this topic **on purpose**, to favour people with real hands-on experience.
 
 **TF-IDF & N-grams** ⭐
-- **TF-IDF = Term Frequency ÷ Document Frequency.** High TF (common in *this* doc) + low DF (rare *everywhere else*) = **a relevant term**.
-- "Inverse" just means **dividing by DF = multiplying by 1/DF**. Same maths.
-- Common words like **"the", "a", "and"** get crushed by a **high document frequency** — that's the whole mechanism.
-- ⚠️ Use the **log of IDF**, because **word frequencies are distributed exponentially**. Expect "why do we take the log?" as a question.
-- 🔑 **TF-IDF is a bag-of-words method** — **word order and relationships are ignored**. Known weakness.
-- Other weaknesses: **synonyms, tenses, abbreviations, misspellings**. Capitalisation is handled by **lowercasing**.
-- 🔑 **N-grams are the fix for bag-of-words.** Unigram = 1 word, **bigram = 2 adjacent words**, trigram = 3. A sentence of *W* words yields **W − N + 1** n-grams.
-- 🚨 **Matrix dimensions — AWS's own sample questions test this.** **Rows = documents. Columns = unique terms (unigrams + bigrams, DEDUPLICATED across the whole corpus).**
-- Memorise the worked example: `I love certification exams` + `I love puppies` → **5 unique unigrams + 4 unique bigrams = 9 terms** → matrix is **2 × 9**. Terms shared between documents are counted **once**.
-- Search engine using TF-IDF: **precompute all scores offline**, then at query time **sort documents by score** for the search term.
-- 🔑 Why Spark/EMR: computing TF-IDF across a huge corpus is a **preprocessing-at-scale** problem, too big for one machine.
+- **TF-IDF is Term Frequency divided by Document Frequency.** High TF (common in *this* document) plus low DF (rare *everywhere else*) means **the word is important here**.
+- "Inverse" just means **dividing by DF is the same as multiplying by 1/DF**. Same maths.
+- Common words like **"the", "a" and "and"** get a **low score** because they appear in every document. That is the whole mechanism.
+- ⚠️ Use the **log of IDF**, because **word counts are spread exponentially**. Expect a question asking "why do we take the log?"
+- 🔑 **TF-IDF is a bag of words method. Word order is ignored.** This is its known weakness.
+- Other weaknesses: **synonyms, word forms, short forms, spelling mistakes**. Capital letters are handled by **making everything lowercase**.
+- 🔑 **N-grams fix the bag of words problem.** Unigram is 1 word, **bigram is 2 words next to each other**, trigram is 3. A sentence with *W* words gives **W − N + 1** n-grams.
+- 🚨 **Matrix size. AWS sample questions test this.** **Rows are documents. Columns are unique terms (unigrams plus bigrams, with duplicates removed across all documents).**
+- Learn the worked example: `I love certification exams` and `I love puppies` → **5 unique unigrams plus 4 unique bigrams = 9 terms** → the matrix is **2 × 9**. Terms shared by both documents are counted **once**.
+- A TF-IDF search engine: **work out all the scores in advance**, then at search time **sort documents by their score** for that word.
+- 🔑 Why Spark and EMR: working out TF-IDF across a huge set of documents is a **large scale preparation job**, too big for one machine.
 
 **EMR Studio lab**
-- ⭐ **The hierarchy: EMR Studio → Workspace → EMR Serverless application.** Studio is the shared IDE, **Workspace is the modern name for the EMR Notebook**, and the serverless application is the compute.
-- **EMR Studio has collaboration features** — multiple people share one Studio.
-- 💡 Notebooks on EMR **used to need an SSH tunnel** to a cluster node. Studio removed that.
-- 🚨 **Must run as an IAM user, not root.** Studio auto-attaches the IAM permissions the serverless app needs, and **cannot do that for the root user**.
-- To use an S3 bucket other than the auto-created one you need **both** a **network path (VPC → S3)** and **IAM permissions**. Missing either one fails.
-- 🔑 **The preprocessing pipeline: load → name columns → check nulls → drop nulls → Tokenizer → HashingTF → IDF.** Know the order.
-- **Tokenizer** splits text into words. **HashingTF** maps words to numbers *and* gives you **TF only**. **IDF** completes the TF-IDF score. 📌 HashingTF alone is **not** TF-IDF — likely distractor.
-- 🔑 **TF-IDF needs numbers, not words** — hence tokenizing and hashing. Output is stored as a **sparse vector** (most entries are zero).
-- At query time you must hash the search term with the **same model**, then sort documents by that term's score.
-- **1 null/corrupt record out of many → drop it.** The decision depends on *how much* data is missing, not on a fixed rule.
-- 🚨 **Cleanup order (innermost first): stop + delete the serverless application → delete the workspace → delete the studio.** You cannot delete an application that is only *stopped-pending*, and **stopping is not deleting** — idle resources still bill.
+- ⭐ **The layers: EMR Studio → Workspace → EMR Serverless application.** Studio is the shared workspace. **Workspace is the new name for the EMR Notebook.** The serverless application is the computing power.
+- **EMR Studio lets several people work together** in one Studio.
+- 💡 Notebooks on EMR **used to need an SSH tunnel** to a cluster machine. Studio removed that.
+- 🚨 **You must use an IAM user, not root.** Studio adds the IAM permissions the serverless application needs, and **it cannot do that for the root user**.
+- To use an S3 bucket other than the one created for you, you need **both** a **network path from the VPC to S3** and **IAM permissions**. Missing either one will fail.
+- 🔑 **The preparation steps: load → name the columns → count empty rows → delete empty rows → Tokenizer → HashingTF → IDF.** Know the order.
+- **Tokenizer** splits text into words. **HashingTF** turns words into numbers and gives you **TF only**. **IDF** finishes the TF-IDF score. 📌 HashingTF alone is **not** TF-IDF. This is a likely wrong answer option.
+- 🔑 **TF-IDF needs numbers, not words.** That is why we tokenize and hash. The output is kept as a **sparse vector**, because most values are zero.
+- At search time you must convert the search word using the **same model**, then sort the documents by that word's score.
+- **One broken row out of many, so delete it.** The decision depends on *how much* data is missing, not on a fixed rule.
+- 🚨 **Cleanup order, from the inside out: stop and delete the serverless application → delete the workspace → delete the studio.** You cannot delete an application that has not finished stopping. And **stopping is not deleting**. Idle resources still cost money.
 
 **Imputing Missing Data** ⭐
-- 🚨 **The single biggest heuristic: if asked for the BEST way to impute, it is almost never "mean replacement" and almost never "drop the rows".** Both are designed distractors.
-- **Mean replacement takes the mean of the COLUMN**, never the row. Pros: fast, preserves the overall mean and the sample size.
-- ⚠️ **Outliers/skew → use the MEDIAN instead of the mean.** Classic example: incomes skewed by a few billionaires.
-- 🔑 **Mean replacement's fatal flaw: it works only column-by-column, so it misses correlations between features.** Memorable example: it will claim a **10-year-old earns $50,000**.
-- **Mean replacement doesn't work on categorical data.** The nearest equivalent is the **most frequent value (mode)**.
-- 🚨 **Dropping rows risks BIAS.** If missingness correlates with something — e.g. **very high and very low earners are likeliest to hide their income** — dropping silently deletes whole groups. Ask: *is the missingness random, or patterned?*
-- Dropping is acceptable only when you have **plenty of data**, **few affected rows**, and no bias risk (like the one corrupt record in the Part 6 lab).
-- **Substituting a similar field** (copy the review summary into the blank full-text review) beats dropping and costs nothing.
-- 🔑 **KNN = find the K most similar rows and average their value.** Its advantage over mean replacement: **it uses relationships between features**. Best for **numerical** data; categorical is possible via **Hamming distance** but is not its strength.
-- 🔑 **Deep learning is the choice for CATEGORICAL imputation** — neural networks excel at categorisation. Downside: complex, lots of tuning and compute.
-- **Multiple regression** on the other features also works and can capture linear or non-linear relationships.
-- ⭐ **MICE = Multiple Imputation by Chained Equations = the state of the art.** 📌 If MICE appears as an option for "best way to impute missing data", it is very likely correct.
-- 🏆 **The real best answer is "get more/better data."** Imputation only papers over a gap you couldn't close.
+- 🚨 **The biggest clue: if a question asks for the BEST way to fill missing data, it is almost never "mean replacement" and almost never "delete the rows".** Both are there to tempt you.
+- **Mean replacement uses the average of the COLUMN**, never the row. Good points: fast, keeps the overall average, keeps all the rows.
+- ⚠️ **Outliers or uneven data → use the MEDIAN instead of the mean.** The usual example: incomes pulled up by a few billionaires.
+- 🔑 **The big weakness of mean replacement: it looks at one column at a time, so it misses the links between columns.** Remember the example: it will claim a **10 year old earns $50,000**.
+- **Mean replacement does not work on categories.** The closest thing is **the most common value, called the mode**.
+- 🚨 **Deleting rows can cause BIAS.** If there is a pattern in what is missing, for example **people with very high and very low incomes are the most likely to hide it**, then deleting quietly removes whole groups. Ask yourself: *is the missing data random, or is there a pattern?*
+- Deleting is fine only when you have **lots of data**, **few affected rows**, and no bias risk. The single broken row in the Part 6 lab is a good example.
+- **Copying a similar column**, such as putting the review summary into the empty full review, is better than deleting and costs nothing.
+- 🔑 **KNN finds the K most similar rows and takes the average of their values.** Its advantage over mean replacement: **it uses the links between columns**. It is best for **numbers**. Categories are possible using **Hamming distance**, but that is not its strength.
+- 🔑 **Deep learning is the choice for CATEGORY columns**, because neural networks are very good at sorting things into groups. The downside is that it is complex and needs a lot of tuning and computing power.
+- **Multiple regression** on the other columns also works, and it can find straight or curved relationships.
+- ⭐ **MICE means Multiple Imputation by Chained Equations. It is the most advanced method.** 📌 If MICE is one of the options for "best way to fill missing data", it is very likely correct.
+- 🏆 **The real best answer is "get more and better data".** Filling in values only hides a gap you could not close.
 
 **Handling Unbalanced Data** ⭐
-- 🚨 **"Positive" = the thing you're testing for, NOT something good.** In fraud detection, **fraud is the positive case**. Don't let moral wording confuse you.
-- The core problem: with a **0.01% fraud rate**, a model can predict "not fraud" every time and claim **99.99% accuracy** while detecting nothing. 🔑 **High accuracy can hide a useless model.**
-- 📌 Mainly a problem with **neural networks**.
-- **Oversampling** = **duplicate** minority rows at random. Crude, but it genuinely works with neural networks.
-- **Undersampling** = **delete** majority rows. ⚠️ **Usually the wrong answer — you're throwing information away.** Defensible only as a **scaling workaround**, and even then **adding compute/clustering is the better fix**.
-- ⭐ **SMOTE = Synthetic Minority Over-sampling TEchnique.** It **generates new** minority samples by running **KNN** on each minority sample and taking the **mean of its neighbours** — and it also undersamples the majority class.
-- 🔑 **SMOTE beats plain oversampling** because the new rows are *fabricated but grounded in real data*, not identical copies. If SMOTE is an option for unbalanced data, it's very likely correct.
-- 🧠 **KNN shows up twice**: imputation (Part 7) and SMOTE (Part 8). Same idea — find similar rows, average them.
-- **Threshold adjustment** is a separate lever: models output a **probability**, and you pick the cut-off.
-- 🔑 **RAISE threshold → fewer false positives, more false negatives. LOWER threshold → more false positives, fewer false negatives.** You can never improve both.
-- 🚨 The decision rests on **the relative cost of a false positive vs a false negative** — a business judgement. For fraud, missing real fraud usually costs more than a false alarm.
+- 🚨 **"Positive" means the thing you are looking for, NOT something good.** In fraud detection, **fraud is the positive case**. Do not let the word confuse you.
+- The main problem: if fraud is **0.01%** of the data, a model can say "not fraud" every time, claim **99.99% accuracy**, and find nothing. 🔑 **High accuracy can hide a useless model.**
+- 📌 This is mostly a problem with **neural networks**.
+- **Oversampling** means **copying** rare rows at random. It is rough, but it really does work with neural networks.
+- **Undersampling** means **deleting** common rows. ⚠️ **Usually the wrong answer, because you are throwing away information.** It is only sensible as a **way to deal with too much data for your machines**. Even then, **adding more computing power is the better fix**.
+- ⭐ **SMOTE means Synthetic Minority Over-sampling TEchnique.** It **creates new** rare rows by running **KNN** on each rare row and taking the **average of its neighbours**. The lecture also says it removes some common rows.
+- 🔑 **SMOTE is better than plain oversampling** because the new rows are *made up but based on real data*, not exact copies. If SMOTE is an option for unbalanced data, it is very likely correct.
+- 🧠 **KNN appears twice:** filling missing data (Part 7) and SMOTE (Part 8). The same idea both times: find similar rows and average them.
+- **Changing the threshold** is a separate tool. Models give a **probability**, and you choose the cut-off.
+- 🔑 **RAISE the threshold → fewer false alarms, but you miss more real cases. LOWER the threshold → more false alarms, but you miss fewer real cases.** You can never improve both.
+- 🚨 The decision depends on **which mistake costs more, a false alarm or a missed case**. That is a business decision. For fraud, missing real fraud usually costs more than a false alarm.
 
 **Handling Outliers** ⭐
-- **Variance = σ² = the average of the squared differences from the mean.** **Standard deviation = σ = √variance.** 🔑 That's why variance is written *sigma squared*.
-- Differences are **squared** so that **negatives don't cancel positives** and so that **outliers are amplified**.
-- Worked example to recognise: `1, 4, 5, 4, 8` → mean **4.4**, variance **5.04**, σ **2.24** → **1 and 8 are the outliers**.
-- 🔑 **Outliers are identified by how many standard deviations they sit from the mean** — but **the cut-off (1σ, 2σ, 3σ) is a judgement call**, not a rule.
-- **Box-and-whisker plots define an outlier as beyond 1.5 × the interquartile range (IQR).** Memorise the **1.5**.
-- ⭐⭐ **Random Cut Forest = AWS's outlier/anomaly detection algorithm**, found in **QuickSight, Kinesis Data Analytics and SageMaker**. 🚨 The instructor says AWS is "really proud" of it — **if RCF is an option on an anomaly-detection question, it's very likely the answer.**
-- 🔑 **Remove outliers only when they're inconsistent with what you're modelling** — bots and malicious traffic in web logs, or power users who'd dominate a recommender.
-- 🚨 **Do NOT remove outliers just to make numbers look nicer.** If someone asked for the **mean** US income, the billionaires belong in it. If they wanted a figure outliers can't skew, they'd have asked for the **median**.
-- 📌 In the demo, the reject-outliers function centred on the **median**, not the mean — because the mean is itself distorted by the outlier you're hunting.
+- **Variance is σ², the average of the squared differences from the mean.** **Standard deviation is σ, the square root of the variance.** 🔑 That is why variance is written as *sigma squared*.
+- The differences are **squared** so that **minus numbers do not cancel out plus numbers**, and so that **outliers stand out more**.
+- Learn this worked example: `1, 4, 5, 4, 8` → mean **4.4**, variance **5.04**, σ **2.24** → **1 and 8 are the outliers**.
+- 🔑 **You find outliers by how many standard deviations they are from the mean.** But **the cut-off, 1σ or 2σ or 3σ, is your decision**, not a rule.
+- **Box and whisker plots say an outlier is anything beyond 1.5 times the interquartile range (IQR).** Remember the **1.5**.
+- ⭐⭐ **Random Cut Forest is the AWS algorithm for finding outliers.** It is in **QuickSight, Kinesis Data Analytics and SageMaker**. 🚨 The instructor says AWS is "really proud" of it. **If RCF is an option on an outlier question, it is very likely the answer.**
+- 🔑 **Remove outliers only when they do not belong to what you are modelling**, such as bots and attack traffic in web logs, or heavy users who would control a recommender.
+- 🚨 **Do NOT remove outliers just to make the numbers look nicer.** If someone asked for the **mean** US income, the billionaires belong in it. If they wanted a number outliers could not affect, they would have asked for the **median**.
+- 📌 In the demo, his function used the **median** as the centre, not the mean. This is because the mean is itself spoiled by the outlier you are looking for.
 
 **Binning, Transforming, Encoding, Scaling, Shuffling** ⭐
-- **Binning = numerical → categorical by range** (ages 20–29 → "20s").
-- 🔑 **The only legitimate reason to bin is uncertainty/error in the measurement.** Binning to suit a categorical model **throws information away**.
-- ⭐ **Quantile binning = bins with an EQUAL NUMBER of samples**, based on position in the distribution. That one fact is the whole question.
-- **Transforming** = apply a function to a feature. **Exponential trend → log transform** to make it linear. (Third time this idea appears: Parts 4, 5, 10.)
-- 🔑 **The YouTube paper example: for a numeric feature `x` they also feed in `x²` and `√x`**, to capture **super-linear** and **sub-linear** trends. Note they **add** features rather than replace — at the cost of more dimensions.
-- ⭐⭐ **One-hot encoding — the instructor says you will probably see it on the exam.** One bucket per category, a **single `1`**, zeros everywhere else. Digit `8` out of 0–9 → `0 0 0 0 0 0 0 0 1 0` (the **ninth** slot, since counting starts at 0).
-- 🔑 **Why one-hot: neurons are on/off**, and raw category numbers would wrongly imply an ordering (8 > 1).
-- **Scaling/normalising:** most models need comparable ranges, and neural networks prefer data **normally distributed around zero**. Without it, **large-magnitude features (income 50,000) dominate small ones (age 30)** for no good reason.
-- 📌 **Decision trees are the exception — they don't really care about scale.**
-- **`MinMaxScaler`** in scikit-learn's **preprocessing** module is the standard tool.
-- 🚨 **If the model predicts a NUMBER, you must reverse the scaling on the output** or the prediction is meaningless.
-- **Shuffling** removes any **residual signal from the order in which data was collected**. Cheap, easy to forget, and has rescued genuinely bad models.
+- **Binning turns numbers into categories by range**, for example ages 20 to 29 become "20s".
+- 🔑 **The only good reason to bin is uncertainty or error in the measurement.** Binning just to suit a category model **throws information away**.
+- ⭐ **Quantile binning gives groups with an EQUAL NUMBER of rows**, based on position in the spread. That one fact is the whole question.
+- **Transforming** means applying a function to a feature. **Data that grows exponentially → take the log** to make it straight. This idea now appears three times: Parts 4, 5 and 10.
+- 🔑 **The YouTube example: for a number feature `x` they also feed in `x²` and `√x`**, to catch trends that grow **faster** or **slower** than a straight line. Note that they **add** features instead of replacing them, which costs them more dimensions.
+- ⭐⭐ **One-hot encoding. The instructor says you will probably see it on the exam.** One slot for each category, a **single `1`**, and zeros everywhere else. The digit `8` out of 0 to 9 becomes `0 0 0 0 0 0 0 0 1 0`, which is the **ninth** slot because counting starts at 0.
+- 🔑 **Why one-hot: a neuron is on or off.** And a plain category number would wrongly suggest an order, as if 8 were bigger than 1.
+- **Scaling:** most models need similar number ranges, and neural networks prefer data **spread around zero**. Without scaling, **big numbers like income 50,000 control the model over small ones like age 30**, for no good reason.
+- 📌 **Decision trees are the exception. They do not really care about scale.**
+- **`MinMaxScaler`** in the scikit-learn **preprocessing** module is the standard tool.
+- 🚨 **If the model predicts a NUMBER, you must undo the scaling on the output**, or the answer means nothing.
+- **Shuffling** removes any **hidden pattern left by the order the data was collected in**. It is cheap, easy to forget, and it has saved genuinely bad models.
 
 **Tokenization & Text Preprocessing for AI** ⭐
-- **Tokenization = turning text into numbers** a model can process. Models do maths, not words.
-- 🔑 **A token is NOT a word.** It can be a **word, a subword, a phrase, or a model-specific unit** — whatever carries the meaning. This is the single most testable line.
-- **Tokens are converted into embedding vectors** that encode the token's meaning.
-- Memorable example: **`afib` split into `a` + `fib`** — two tokens with unrelated meanings, when it should have been one medical concept. Domain jargon is where general tokenizers struggle.
-- 🔑 **Your choice of tokenizer changes (a) model behaviour and (b) the token count — and you are billed per token.** Both halves matter.
-- Text prep: **lowercase**, **remove/handle unwanted characters**, and ⭐ **filter out irrelevant text** — irrelevant context **confuses the AI** (and costs money).
-- Domain work: **add training examples for domain quirks**, and make sure **underrepresented cases are represented** (same principle as unbalanced data in Part 8).
-- ⭐ **The stated goal: make training data representative and useful WITHOUT changing its intended meaning.**
-- **SageMaker Data Wrangler has a tokenization feature**, plus the other custom transforms. Most AI models also tokenize under the hood.
-- 📌 **The exam tests concepts, not console steps** — the instructor says so directly, since the SageMaker UI changes often.
-- ⚠️ *Real-world caveat (not the exam answer):* **don't lowercase text for modern LLMs** — case carries meaning and modern tokenizers are case-aware.
-- **Zeppelin** = interactive Spark notebook in a browser, with Spark SQL and matplotlib/seaborn visualisation.
+- **Tokenization turns text into numbers** that a model can use. Models do maths, not words.
+- 🔑 **A token is NOT a word.** It can be a **word, a subword, a phrase, or a unit that only that model uses**. Whatever carries the meaning. This is the single most testable line.
+- **Tokens are turned into embedding vectors** that hold the meaning of the token.
+- The example to remember: **`afib` split into `a` and `fib`**, two tokens with unrelated meanings, when it should have been one medical term. Special subject words are where general tokenizers do badly.
+- 🔑 **Your choice of tokenizer changes two things: how the model behaves, and the token count. And you pay per token.** Both halves matter.
+- Text preparation: **make it lowercase**, **remove unwanted characters**, and ⭐ **remove text that is not relevant**. Irrelevant text **confuses the AI** and costs money.
+- For your own subject: **add training examples for your own quirks**, and make sure **rare cases appear enough**. This is the same idea as unbalanced data in Part 8.
+- ⭐ **The stated goal: make the training data a fair and useful sample WITHOUT changing what it means.**
+- **SageMaker Data Wrangler has a tokenization feature**, plus the other transforms. Most AI models also tokenize inside.
+- 📌 **The exam tests ideas, not console steps.** The instructor says this directly, because the SageMaker screens change often.
+- ⚠️ *Real world note, not the exam answer:* **do not make text lowercase for modern LLMs.** Capital letters carry meaning, and modern tokenizers know about them.
+
+**Data Masking and Anonymization** ⭐
+- **Masking hides part of a value**, such as showing only the **last four digits** of a card number or an ID number. Passwords shown as dots are masking too.
+- ⭐ **Two AWS services have built-in masking: Glue DataBrew and Amazon Redshift.** Learn this pair.
+- Redshift uses a **masking policy**, created with `CREATE MASKING POLICY`. 📌 **The instructor says the SQL itself will not be tested.**
+- **Anonymization replaces the value with something that cannot be traced back.** It is not the same as masking.
+- The **four anonymization methods**: **random replacement**, **shuffling a column**, **encryption**, and **hashing**.
+- 🔑 **Shuffling mixes values inside one column**, so the real values are still there but nobody is matched to their own.
+- 🔑 **Encryption is deterministic or probabilistic. Deterministic gives the same output every time, so you can still match rows. Probabilistic gives a different output every time, so it is safer but you cannot match rows.**
+- **Hashing** runs the value through a hash function. 📌 Two inputs can give the same hash, which is called a collision. The lecture says this adds to the anonymity.
+- 🏆 **The best answer is usually: do not have the data at all.** Delete it during ETL, or never import it. **The safest personal data is personal data you never collected.**
+- ⚠️ *Real world note, not the exam answer:* **a plain hash is weak for card numbers and ID numbers**, because an attacker can hash every possible value and look yours up. Use a **salted hash** or **tokenization** instead.

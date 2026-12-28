@@ -38,7 +38,8 @@ My personal study notes. Written in simple language — no heavy maths, lots of 
 | Section | Title | Parts covered | File |
 |---|---|---|---|
 | 2 | Data Engineering Fundamentals | Types of data · 3 V's · Warehouse/Lake/Lakehouse · Data mesh · ETL · Formats · S3 · FSx · Kinesis · Firehose · MSK | [section-02.md](section-02.md) |
-| 3 | Data Transformation, Integrity, and Feature Engineering | EMR · EMR Serverless/EKS · Hadoop & Spark · MLlib · Feature engineering & curse of dimensionality · TF-IDF & n-grams · EMR Studio lab · Imputing missing data · Unbalanced data & SMOTE · Outliers & Random Cut Forest · Binning/encoding/scaling/shuffling · Tokenization for AI · Masking & anonymization | [section-03.md](section-03.md) |
+| 3 | Data Transformation, Integrity, and Feature Engineering | EMR · EMR Serverless/EKS · Hadoop & Spark · MLlib · Feature engineering & curse of dimensionality · TF-IDF & n-grams · EMR Studio lab · Imputing missing data · Unbalanced data & SMOTE · Outliers & Random Cut Forest · Binning/encoding/scaling/shuffling · Tokenization for AI · Masking & anonymization · Validating training data | [section-03.md](section-03.md) |
+| 4 | Amazon SageMaker | SageMaker AI vs SageMaker Unified Studio | [section-04.md](section-04.md) |
 
 ## Suggested 4-week plan
 

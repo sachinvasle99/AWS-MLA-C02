@@ -13,6 +13,7 @@
 10. [Binning, Transforming, Encoding, Scaling, Shuffling](#10-binning-transforming-encoding-scaling-shuffling) — the rest of the feature engineering tools
 11. [Tokenization & Text Preprocessing for AI](#11-tokenization--text-preprocessing-for-ai) — tokens vs words, embeddings, token cost, Data Wrangler
 12. [Data Masking and Anonymization](#12-data-masking-and-anonymization) — hiding PII, shuffling, encryption, hashing
+13. [Validating Training Data for AI Models](#13-validating-training-data-for-ai-models) — JSONL format, bad data, hallucinations, Guardrails
 
 > ⚠️ **Note:** Part 12 comes from the course **security section**, not this one. Move it later if you want it kept separate.
 
@@ -2350,6 +2351,187 @@ Use deterministic encryption only when you really need to join or match the rows
 ---
 ---
 
+# 13. Validating Training Data for AI Models
+
+> This lecture is about **checking your training data before you use it**. The instructor says clearly that the exam only wants the **high level ideas**, not deep detail.
+
+---
+
+## 13.1 What makes training data "good"
+
+The lecture gives one sentence to remember. Good training data is:
+
+```
+   ①  STRUCTURALLY VALID      →  it is in the right FORMAT
+   ②  SEMANTICALLY TRUSTWORTHY →  the MEANING is correct and useful
+```
+
+These are two separate checks. Data can pass one and fail the other.
+
+| | What it means | Simple example of failing |
+|---|---|---|
+| **Structurally valid** | The file format is what the training tool expects | A missing field, a broken line of JSON |
+| **Semantically trustworthy** | The content is true, useful, and does not confuse the model | A line that says the return window is 30 days, when it is really 15 days |
+
+> 🔑 **The important point: a file can be perfectly formatted and still be full of wrong information.** A format check will not catch that.
+
+---
+
+## 13.2 The format part: JSONL with prompt and completion
+
+Every training tool expects a specific format. The one the lecture names is:
+
+> **JSONL, with a `prompt` field and a `completion` field.** This is the common format for **fine-tuning**.
+
+**What is JSONL?** It means **JSON Lines**. One JSON object on each line. No commas between lines, no brackets around the whole file.
+
+```jsonl
+{"prompt": "What is your return window?", "completion": "You can return any item within 30 days of delivery."}
+{"prompt": "How do I track my order?", "completion": "Open My Orders and select Track Shipment."}
+{"prompt": "Do you ship outside India?", "completion": "Yes, we ship to 40 countries. Delivery takes 7 to 14 days."}
+```
+
+**What you are actually doing:** you give the model many examples of a question, paired with the **answer you wish it would give**. The model learns the pattern.
+
+> 📌 Each pair is a **prompt** and a **high quality completion**. The word "completion" just means the answer.
+
+---
+
+## 13.3 The meaning part: what bad data looks like
+
+The lecture lists the problems to look for.
+
+| Problem | What it is |
+|---|---|
+| **Malformed data** | Broken lines the tool cannot read |
+| **Missing fields** | A prompt with no completion |
+| **Duplicates** | The same example repeated many times |
+| ⭐ **Contradictory information** | Two examples that disagree with each other |
+| **Mislabeled information** | The answer is attached to the wrong question |
+| **Poor quality information** | The answer is weak, vague, or unhelpful |
+
+### The phrase to remember
+
+> 🔑 **"Garbage in, garbage out."** If you train a model on bad data, you get a bad model.
+
+### Why contradictions are the worst one
+
+The instructor gives a clear example. Imagine two training examples about your return policy:
+
+```
+   Example A:  "What is the return window?"  →  "You have 30 days."
+   Example B:  "What is the return window?"  →  "We do not accept returns."
+```
+
+**What happens?** The model has no way to decide which one is right. It will **pick one at random** and tell your customer the wrong thing.
+
+> ⚠️ **This is very hard to catch.** Both lines are perfectly valid JSONL. Both look fine on their own. The problem only appears when you compare them.
+
+---
+
+## 13.4 🔑 Where hallucinations come from
+
+The instructor makes a point worth remembering.
+
+> **A big reason models hallucinate is that part of their training data was simply wrong.**
+
+The model is not inventing things for no reason. It learned from incorrect examples and is repeating what it learned.
+
+```
+   Wrong fact in training data  →  model learns the wrong fact
+                               →  model states it confidently
+                               →  we call this a hallucination
+```
+
+---
+
+## 13.5 The data must match your real workload
+
+> **Your training data should look like the requests you will actually get in production.**
+
+Do not feed the model data that has nothing to do with your task.
+
+```
+   You are building:   a customer support bot for an online shop
+
+   Useful data:        past support chats, your policy pages, your FAQ
+   Not useful data:    random news articles, unrelated product manuals
+```
+
+> 📌 **Keep it focused on the behaviour you want from the model.** Extra irrelevant data does not help, and it can pull the model away from the task.
+
+This is the same idea as **Part 11**, where irrelevant text in the context confuses the AI.
+
+---
+
+## 13.6 The safety check
+
+Before data goes into training, you must remove anything that should not be there:
+
+| Remove | Why |
+|---|---|
+| **Unsafe or inappropriate content** | The model will learn to produce it |
+| **Sensitive data** | It can come back out in an answer |
+| ⭐ **Personally identifiable information (PII)** | Names, cards, addresses. Same problem as Part 12 |
+| **Anything that breaks your policy** | Legal and compliance risk |
+
+### 📌 An honest point the lecture makes
+
+> **This is hard to do automatically. It usually needs humans in the loop, checking by hand.**
+
+An algorithm can only detect so much. Some of this work has to be done by people.
+
+---
+
+## 13.7 Guardrails are not a replacement for clean data
+
+The lecture mentions **Amazon Bedrock Guardrails**. This is a **runtime** safety tool. It screens things **after** the model is already trained, when it is answering.
+
+```
+   TRAINING TIME                      RUNTIME
+   ─────────────                      ───────
+   Clean your data           vs       Bedrock Guardrails
+   Fix it before it goes in           Catch bad output as it comes out
+```
+
+> 🔑 **The instructor's point: Guardrails exist, but do not rely on them to fix bad training data.** Keep the bad data out in the first place.
+
+Guardrails are a filter on the way out. They do not remove the wrong fact the model has already learned.
+
+---
+
+## 13.8 Quick decision guide
+
+```
+  Situation                                        →  Answer
+  ──────────────────────────────────────────────────────────────────────
+  Format expected for fine-tuning data             →  ⭐ JSONL, prompt + completion
+  Two checks every dataset must pass               →  structurally valid + semantically trustworthy
+  Bad data in, bad model out                       →  "garbage in, garbage out"
+  Worst data problem, and hardest to find          →  ⭐ contradictory examples
+  A big cause of hallucinations                    →  incorrect training data
+  Data has nothing to do with your task            →  remove it, keep data representative
+  Remove PII and unsafe content                    →  before training, often needs humans
+  Screen bad output at runtime                     →  Bedrock Guardrails (not a fix for bad data)
+```
+
+## 13.9 What matters for an AI focused DevOps engineer
+
+> **This lecture is about building a checking process. That is a pipeline job, which makes it yours.**
+
+| | |
+|---|---|
+| 🛠️ **Job** | ⭐ **Data validation belongs in the pipeline, as a gate.** Format checks, missing field checks, and duplicate detection can all run automatically before a training job starts. If the check fails, the training job does not run. This is the same shape as a CI check before a deploy |
+| 🛠️ **Job** | 🚨 **Failing early saves real money.** A training or fine-tuning job costs GPU time. Catching a broken JSONL file in a 30 second validation step is much cheaper than finding it 4 hours into a training run |
+| 🛠️ **Job** | **Treat the dataset as a versioned artefact.** You should be able to say which exact dataset version produced which model version. When a model behaves badly, the first question is "what data did it learn from". Without versioning, you cannot answer it |
+| 🛠️ **Job** | **PII scanning before training is a platform control**, the same as the masking in Part 12. It should run on the data automatically, not depend on someone remembering |
+| 🧠 **Context** | Understand **why contradictions are so damaging**, and why a format check will never find them. It explains why data review needs people, and why it takes time. Useful when someone asks why dataset preparation is taking so long |
+| 🧠 **Context** | Know that **Guardrails are a runtime filter, not a data fix.** This comes up in real design discussions, where people assume Guardrails solve a training data problem |
+| 📝 **Exam** | **JSONL with prompt and completion = fine-tuning format.** The two qualities: **structurally valid and semantically trustworthy.** **Garbage in, garbage out.** **Bedrock Guardrails = runtime screening.** And remove **PII and unsafe content before training** |
+
+---
+---
+
 ## Things to note (Section 3 exam traps)
 
 **Amazon EMR**
@@ -2527,3 +2709,17 @@ Use deterministic encryption only when you really need to join or match the rows
 - **Hashing** runs the value through a hash function. 📌 Two inputs can give the same hash, which is called a collision. The lecture says this adds to the anonymity.
 - 🏆 **The best answer is usually: do not have the data at all.** Delete it during ETL, or never import it. **The safest personal data is personal data you never collected.**
 - ⚠️ *Real world note, not the exam answer:* **a plain hash is weak for card numbers and ID numbers**, because an attacker can hash every possible value and look yours up. Use a **salted hash** or **tokenization** instead.
+
+**Validating Training Data for AI Models** ⭐
+- ⭐ **Good training data must be two things: structurally valid (right format) and semantically trustworthy (correct meaning).** A file can pass the format check and still be full of wrong facts.
+- ⭐ **The fine-tuning format to remember: JSONL, with a `prompt` field and a `completion` field.** JSONL means one JSON object per line.
+- A **completion** is just the high quality answer you want the model to learn for that prompt.
+- Bad data to look for: **malformed data, missing fields, duplicates, contradictory information, mislabeled information, poor quality information**.
+- 🔑 **"Garbage in, garbage out."** Train on bad data and you get a bad model.
+- 🔑 **Contradictory examples are the worst problem.** Two examples that disagree leave the model with no way to choose, so it **picks one at random**. The lecture's example: one line says the return window is 30 days, another says returns are not accepted.
+- ⭐ **A big cause of hallucinations is that part of the training data was simply incorrect.** The model learned a wrong fact and repeats it confidently.
+- **Keep the dataset representative of your production workload.** Remove data that is not relevant to the task. Same idea as the irrelevant text warning in Part 11.
+- **Before training, strip out unsafe content, inappropriate content, sensitive data, PII, and anything against policy.**
+- 📌 **This screening usually needs humans in the loop.** The lecture says an algorithm can only detect so much.
+- 🔑 **Bedrock Guardrails is a RUNTIME safeguard.** It screens output after the model is trained. **It is not a fix for bad training data.** Keep the bad data out in the first place.
+- 📌 **The exam wants the high level ideas here, not detail.** The instructor says this directly.
